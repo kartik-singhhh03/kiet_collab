@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Crown,
   Share2,
-  Settings,
   ChevronRight,
   AlertCircle,
   Sparkles,
@@ -97,13 +96,32 @@ interface Member {
 interface Team {
   _id: string;
   team_name: string;
-  hackathon_name: string;
+  hackathon_name?: string;
+  eventId?:
+    | string
+    | {
+        _id?: string;
+        id?: string;
+        title?: string;
+        status?: string;
+        minTeamSize?: number;
+        maxTeamSize?: number;
+      };
   created_by: { _id: string; name: string; avatar?: string };
   members: Member[];
   required_skills: string[];
   required_female_members: number;
   max_team_size: number;
+  memberCount?: number;
+  slotsRemaining?: number;
   createdAt: string;
+}
+
+function teamEventLabel(team: Team): string {
+  if (team.eventId && typeof team.eventId === "object" && team.eventId.title) {
+    return team.eventId.title;
+  }
+  return team.hackathon_name || "Event";
 }
 
 /* ═══════════════════════════════════════════════════
@@ -509,15 +527,59 @@ function MemberRow({
 }
 
 /* ═══════════════════════════════════════════════════
-   INVITE MODAL (inline, not a real modal)
+   INVITE PANEL — share code + invite by user id
 ═══════════════════════════════════════════════════ */
-function InvitePanel({ code, onClose }: { code: string; onClose: () => void }) {
+function InvitePanel({
+  code,
+  teamId,
+  onClose,
+}: {
+  code: string;
+  teamId: string;
+  onClose: () => void;
+}) {
   const [copied, setCopied] = useState(false);
+  const [toUserId, setToUserId] = useState("");
+  const [message, setMessage] = useState("Hey! Want to join our team?");
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+  const [ok, setOk] = useState("");
+
   const copy = () => {
     navigator.clipboard?.writeText(code).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  const sendInvite = async () => {
+    if (!toUserId.trim()) {
+      setErr("Enter the recipient's user ID.");
+      return;
+    }
+    setLoading(true);
+    setErr("");
+    setOk("");
+    try {
+      const res = await fetch(`${API}/api/invites`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          toUserId: toUserId.trim(),
+          teamId,
+          message: message.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || data.error || "Invite failed");
+      setOk("Invitation sent.");
+      setToUserId("");
+    } catch (e: any) {
+      setErr(e.message || "Invite failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div
       className="td-fadein"
@@ -557,7 +619,7 @@ function InvitePanel({ code, onClose }: { code: string; onClose: () => void }) {
               marginTop: "0.15rem",
             }}
           >
-            Share the code or link with your teammate.
+            Share the Team ID or invite a registered student by user ID.
           </p>
         </div>
         <button
@@ -636,9 +698,89 @@ function InvitePanel({ code, onClose }: { code: string; onClose: () => void }) {
           marginTop: "0.85rem",
         }}
       >
-        Teammates can use this code on the Join Team page. Code expires in 48
-        hours.
+        Teammates can paste this Team ID on Join Team. Recipient must already be
+        registered for the same event.
       </p>
+
+      <div
+        style={{
+          marginTop: "1.1rem",
+          paddingTop: "1rem",
+          borderTop: `1px solid ${B.border}`,
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.65rem",
+        }}
+      >
+        <p
+          style={{
+            fontSize: "0.78rem",
+            fontWeight: 700,
+            color: B.dark,
+            fontFamily: FONT,
+            margin: 0,
+          }}
+        >
+          Send invitation
+        </p>
+        <input
+          value={toUserId}
+          onChange={(e) => setToUserId(e.target.value)}
+          placeholder="Recipient user ID"
+          style={{
+            width: "100%",
+            fontFamily: "monospace",
+            padding: "0.65rem 0.85rem",
+            borderRadius: "0.65rem",
+            border: `1.5px solid ${B.border}`,
+            fontSize: "0.85rem",
+            boxSizing: "border-box",
+          }}
+        />
+        <textarea
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          rows={2}
+          style={{
+            width: "100%",
+            fontFamily: FONT,
+            padding: "0.65rem 0.85rem",
+            borderRadius: "0.65rem",
+            border: `1.5px solid ${B.border}`,
+            fontSize: "0.85rem",
+            resize: "vertical",
+            boxSizing: "border-box",
+          }}
+        />
+        {err && (
+          <p style={{ fontSize: "0.75rem", color: B.rose, fontFamily: FONT, margin: 0 }}>
+            {err}
+          </p>
+        )}
+        {ok && (
+          <p style={{ fontSize: "0.75rem", color: B.green, fontFamily: FONT, margin: 0 }}>
+            {ok}
+          </p>
+        )}
+        <button
+          className="td-invite-btn"
+          onClick={() => void sendInvite()}
+          disabled={loading || !toUserId.trim()}
+          style={{
+            padding: "0.65rem 1rem",
+            borderRadius: "999px",
+            border: "none",
+            background: loading ? "rgba(40,41,44,0.12)" : B.dark,
+            color: loading ? B.muted : "#fff",
+            fontSize: "0.82rem",
+            fontWeight: 700,
+            fontFamily: FONT,
+            cursor: loading ? "not-allowed" : "pointer",
+          }}
+        >
+          {loading ? "Sending…" : "Send Invite"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -1107,15 +1249,21 @@ function JoinPanel({
 function CreateTeamModal({
   onClose,
   onCreated,
+  presetEventId,
 }: {
   onClose: () => void;
   onCreated: (team: Team) => void;
+  presetEventId?: string;
 }) {
+  const [events, setEvents] = useState<
+    Array<{ id: string; title: string; minTeamSize: number; maxTeamSize: number }>
+  >([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
   const [form, setForm] = useState({
     team_name: "",
-    hackathon_name: "",
-    max_team_size: 6,
-    required_female_members: 1,
+    eventId: presetEventId || "",
+    max_team_size: 4,
+    required_female_members: 0,
     required_skills: "",
   });
   const [loading, setLoading] = useState(false);
@@ -1124,9 +1272,64 @@ function CreateTeamModal({
   const set = (k: keyof typeof form, v: string | number) =>
     setForm((p) => ({ ...p, [k]: v }));
 
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API}/api/events?mine=true&limit=50`, {
+          headers: authHeaders(),
+        });
+        const data = await res.json();
+        const list = (data.data ?? []) as Array<Record<string, unknown>>;
+        if (!alive) return;
+        const mapped = list.map((e) => ({
+          id: String(e.id ?? e._id),
+          title: String(e.title ?? "Event"),
+          minTeamSize: Number(e.minTeamSize ?? 1),
+          maxTeamSize: Number(e.maxTeamSize ?? 10),
+        }));
+        setEvents(mapped);
+        if (presetEventId) {
+          const ev = mapped.find((m) => m.id === presetEventId);
+          if (ev) {
+            setForm((p) => ({
+              ...p,
+              eventId: ev.id,
+              max_team_size: Math.min(
+                Math.max(ev.minTeamSize, p.max_team_size),
+                ev.maxTeamSize,
+              ),
+            }));
+          }
+        } else if (mapped.length === 1) {
+          setForm((p) => ({
+            ...p,
+            eventId: mapped[0].id,
+            max_team_size: mapped[0].maxTeamSize,
+          }));
+        }
+      } catch {
+        if (alive) setErr("Could not load your registered events.");
+      } finally {
+        if (alive) setEventsLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [presetEventId]);
+
+  const selectedEvent = events.find((e) => e.id === form.eventId);
+  const sizeOptions = selectedEvent
+    ? Array.from(
+        { length: selectedEvent.maxTeamSize - selectedEvent.minTeamSize + 1 },
+        (_, i) => selectedEvent.minTeamSize + i,
+      )
+    : [2, 3, 4, 5, 6];
+
   const handleCreate = async () => {
-    if (!form.team_name.trim() || !form.hackathon_name.trim()) {
-      setErr("Team name and hackathon name are required.");
+    if (!form.team_name.trim() || !form.eventId) {
+      setErr("Team name and event are required. Register for an event first.");
       return;
     }
     setLoading(true);
@@ -1134,7 +1337,7 @@ function CreateTeamModal({
     try {
       const body = {
         team_name: form.team_name.trim(),
-        hackathon_name: form.hackathon_name.trim(),
+        eventId: form.eventId,
         max_team_size: form.max_team_size,
         required_female_members: form.required_female_members,
         required_skills: form.required_skills
@@ -1240,13 +1443,42 @@ function CreateTeamModal({
               style={inputStyle}
             />
           </FieldBlock>
-          <FieldBlock label="Hackathon Name" required>
-            <FocusInput
-              value={form.hackathon_name}
-              onChange={(v) => set("hackathon_name", v)}
-              placeholder="e.g. SIH 2025"
-              style={inputStyle}
-            />
+          <FieldBlock label="Event" required>
+            {eventsLoading ? (
+              <p style={{ fontSize: "0.8rem", color: B.muted, fontFamily: FONT }}>
+                Loading registered events…
+              </p>
+            ) : events.length === 0 ? (
+              <p style={{ fontSize: "0.8rem", color: B.rose, fontFamily: FONT }}>
+                Register for a published event before creating a team.
+              </p>
+            ) : (
+              <select
+                value={form.eventId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const ev = events.find((x) => x.id === id);
+                  setForm((p) => ({
+                    ...p,
+                    eventId: id,
+                    max_team_size: ev
+                      ? Math.min(
+                          Math.max(ev.minTeamSize, p.max_team_size),
+                          ev.maxTeamSize,
+                        )
+                      : p.max_team_size,
+                  }));
+                }}
+                style={{ ...inputStyle(false), cursor: "pointer" }}
+              >
+                <option value="">Select event…</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title} ({ev.minTeamSize}–{ev.maxTeamSize})
+                  </option>
+                ))}
+              </select>
+            )}
           </FieldBlock>
           <div style={{ display: "flex", gap: "0.75rem" }}>
             <FieldBlock label="Max Team Size" style={{ flex: 1 }}>
@@ -1255,7 +1487,7 @@ function CreateTeamModal({
                 onChange={(e) => set("max_team_size", Number(e.target.value))}
                 style={{ ...inputStyle(false), cursor: "pointer" }}
               >
-                {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                {sizeOptions.map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>
@@ -1270,7 +1502,10 @@ function CreateTeamModal({
                 }
                 style={{ ...inputStyle(false), cursor: "pointer" }}
               >
-                {[0, 1, 2, 3].map((n) => (
+                {Array.from(
+                  { length: Math.max(0, form.max_team_size) },
+                  (_, i) => i,
+                ).map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>
@@ -1304,19 +1539,20 @@ function CreateTeamModal({
         <div style={{ display: "flex", gap: "0.65rem", marginTop: "1.5rem" }}>
           <button
             onClick={handleCreate}
-            disabled={loading}
+            disabled={loading || !form.eventId}
             style={{
               flex: 1,
               padding: "0.78rem",
               borderRadius: "999px",
               border: "none",
-              background: loading ? "rgba(40,41,44,0.12)" : B.dark,
-              color: loading ? B.muted : "#fff",
+              background: loading || !form.eventId ? "rgba(40,41,44,0.12)" : B.dark,
+              color: loading || !form.eventId ? B.muted : "#fff",
               fontSize: "0.88rem",
               fontWeight: 700,
               fontFamily: FONT,
-              cursor: loading ? "not-allowed" : "pointer",
-              boxShadow: loading ? "none" : "0 3px 12px rgba(40,41,44,0.2)",
+              cursor: loading || !form.eventId ? "not-allowed" : "pointer",
+              boxShadow:
+                loading || !form.eventId ? "none" : "0 3px 12px rgba(40,41,44,0.2)",
             }}
           >
             {loading ? "Creating…" : "Create Team"}
@@ -1742,7 +1978,7 @@ export default function TeamsPage() {
                         marginLeft: "0.4rem",
                       }}
                     >
-                      {t.hackathon_name}
+                      {teamEventLabel(t)}
                     </span>
                   </button>
                 ))}
@@ -1832,6 +2068,7 @@ export default function TeamsPage() {
             {showInvite && (
               <InvitePanel
                 code={team._id}
+                teamId={team._id}
                 onClose={() => setShowInvite(false)}
               />
             )}
@@ -1896,7 +2133,7 @@ export default function TeamsPage() {
                             fontWeight: 600,
                           }}
                         >
-                          {team.hackathon_name}
+                          {teamEventLabel(team)}
                         </span>
                       </div>
                       <h1

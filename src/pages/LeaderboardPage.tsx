@@ -270,36 +270,6 @@ function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   );
 }
 
-/* ─── Rank Medal ───────────────────────────────── */
-function RankMedal({ rank, size = 28 }: { rank: number; size?: number }) {
-  const cfg =
-    rank === 1
-      ? { bg: B.dark, color: "#fff", label: "1" }
-      : rank === 2
-        ? { bg: "rgba(40,41,44,0.13)", color: B.dark, label: "2" }
-        : { bg: "rgba(40,41,44,0.07)", color: B.dark, label: "3" };
-  return (
-    <div
-      style={{
-        width: size,
-        height: size,
-        borderRadius: "50%",
-        background: cfg.bg,
-        color: cfg.color,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: size * 0.38,
-        fontWeight: 900,
-        fontFamily: FONT,
-        flexShrink: 0,
-      }}
-    >
-      {cfg.label}
-    </div>
-  );
-}
-
 /* ─── Badge Chip ───────────────────────────────── */
 function BadgeChip({ badge }: { badge: BadgeInfo }) {
   return (

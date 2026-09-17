@@ -7,8 +7,9 @@ import {
   User,
   Mail,
   Lock,
-  ChevronDown,
 } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import type { AuthUser } from "../lib/authUser";
 
 /* ═══════════════════════════════════════════════════
    BRAND TOKENS
@@ -26,8 +27,6 @@ const B = {
   errBr: "rgba(229,62,62,0.2)",
   success: "#38A169",
 } as const;
-
-const API = import.meta.env.VITE_API_URL || "http://localhost:3000";
 
 /* ─── Helpers ─── */
 // Strict KIET institutional email: firstname.YYYYbranchNNNN@kiet.edu
@@ -166,85 +165,6 @@ function TextInput({
         }}
       />
       {rightEl}
-    </div>
-  );
-}
-
-interface SelectInputProps {
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  placeholder?: string;
-  error?: boolean;
-  icon?: React.ReactNode;
-}
-function SelectInput({
-  value,
-  onChange,
-  options,
-  placeholder,
-  error,
-  icon,
-}: SelectInputProps) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "0.6rem",
-        background: error ? B.errBg : focused ? "#fff" : "rgba(40,41,44,0.02)",
-        border: `1.5px solid ${error ? B.err : focused ? B.dark : B.border}`,
-        borderRadius: "0.75rem",
-        padding: "0 0.9rem",
-        transition: "all 0.2s",
-        position: "relative",
-      }}
-    >
-      {icon && (
-        <span
-          style={{
-            color: error ? B.err : focused ? B.dark : B.muted,
-            flexShrink: 0,
-            display: "flex",
-          }}
-        >
-          {icon}
-        </span>
-      )}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={{
-          flex: 1,
-          border: "none",
-          outline: "none",
-          background: "transparent",
-          padding: "0.72rem 0",
-          fontSize: "0.9rem",
-          color: value ? B.dark : B.muted,
-          fontFamily: "Inter, sans-serif",
-          appearance: "none",
-          cursor: "pointer",
-        }}
-      >
-        {placeholder && (
-          <option value="" disabled hidden>
-            {placeholder}
-          </option>
-        )}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown
-        size={16}
-        style={{ color: B.muted, flexShrink: 0, pointerEvents: "none" }}
-      />
     </div>
   );
 }
@@ -433,27 +353,20 @@ function AuthStyleInject() {
    LOGIN PAGE
 ═══════════════════════════════════════════════════ */
 interface LoginPageProps {
-  onSuccess: (user: UserObj) => void;
+  onSuccess: (user: AuthUser) => void;
   onGoSignup: () => void;
   onGoLanding: () => void;
 }
 
-export interface UserObj {
-  id: string;
-  name: string;
-  email: string;
-  avatar?: string;
-  role: "student" | "faculty" | "judge" | "admin";
-  branch?: string;
-  passout_year?: number;
-  academicYear?: number;
-}
+/** @deprecated Prefer AuthUser from lib/authUser */
+export type UserObj = AuthUser;
 
 export function LoginPage({
   onSuccess,
   onGoSignup,
   onGoLanding,
 }: LoginPageProps) {
+  const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
@@ -464,7 +377,8 @@ export function LoginPage({
   const validate = () => {
     const e: Record<string, string> = {};
     if (!email) e.email = "Email is required";
-    else if (!isKietEmail(email)) e.email = "Must be a valid @kiet.edu email";
+    else if (!email.trim().toLowerCase().endsWith("@kiet.edu"))
+      e.email = "Must be a valid @kiet.edu email";
     if (!password) e.password = "Password is required";
     return e;
   };
@@ -477,16 +391,8 @@ export function LoginPage({
     setLoading(true);
     setApiErr("");
     try {
-      const res = await fetch(`${API}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Login failed");
-      localStorage.setItem("kiet_token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
-      onSuccess(data.user);
+      const user = await login(email.trim().toLowerCase(), password);
+      onSuccess(user);
     } catch (err) {
       setApiErr(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -648,7 +554,7 @@ export function LoginPage({
    SIGNUP PAGE
 ═══════════════════════════════════════════════════ */
 interface SignupPageProps {
-  onSuccess: (user: UserObj) => void;
+  onSuccess: (user: AuthUser) => void;
   onGoLogin: () => void;
   onGoLanding: () => void;
 }
@@ -665,6 +571,7 @@ export function SignupPage({
   onGoLogin,
   onGoLanding,
 }: SignupPageProps) {
+  const { signup } = useAuth();
   const [form, setForm] = useState<SignupForm>({
     name: "",
     email: "",
@@ -716,20 +623,12 @@ export function SignupPage({
     setLoading(true);
     setApiErr("");
     try {
-      const res = await fetch(`${API}/api/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: form.name.trim(),
-          email: form.email.trim().toLowerCase(),
-          password: form.password,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Registration failed");
-      localStorage.setItem("kiet_token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
-      onSuccess(data.user);
+      const user = await signup(
+        form.name.trim(),
+        form.email.trim().toLowerCase(),
+        form.password,
+      );
+      onSuccess(user);
     } catch (err) {
       setApiErr(err instanceof Error ? err.message : "Something went wrong");
     } finally {

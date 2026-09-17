@@ -1,8 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
+import { sendError } from '../utils/response.js';
 
 export interface AppError extends Error {
   statusCode?: number;
   isOperational?: boolean;
+  code?: number | string;
+  name: string;
 }
 
 /**
@@ -16,6 +19,26 @@ export function errorHandler(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _next: NextFunction
 ): void {
+  if (err.name === 'ValidationError') {
+    sendError(res, err.message || 'Validation failed', 400);
+    return;
+  }
+
+  if (err.name === 'CastError') {
+    sendError(res, 'Invalid identifier', 400);
+    return;
+  }
+
+  if (err.name === 'MulterError' || /file size|Avatar must/i.test(err.message ?? '')) {
+    sendError(res, err.message || 'File upload failed', 400);
+    return;
+  }
+
+  if (err.code === 11000) {
+    sendError(res, 'An account with this email already exists', 409);
+    return;
+  }
+
   const statusCode = err.statusCode ?? 500;
   const message =
     err.isOperational || process.env.NODE_ENV !== 'production'
@@ -26,7 +49,7 @@ export function errorHandler(
     console.error('Unhandled error:', err);
   }
 
-  res.status(statusCode).json({ success: false, message });
+  sendError(res, message || 'Internal Server Error', statusCode);
 }
 
 /** Factory for operational errors (safe to expose message to client) */

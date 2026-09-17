@@ -6,7 +6,14 @@ export type NotificationType =
   | "invite_rejected"
   | "announcement"
   | "new_message"
-  | "badge_earned";
+  | "badge_earned"
+  | "question_answered"
+  | "answer_accepted"
+  | "question_upvoted"
+  | "answer_upvoted"
+  | "project_submitted"
+  | "project_approved"
+  | "project_rejected";
 
 export interface INotification extends Document {
   recipient: mongoose.Types.ObjectId;
@@ -16,6 +23,7 @@ export interface INotification extends Document {
   related_invite: mongoose.Types.ObjectId | null;
   related_team: mongoose.Types.ObjectId | null;
   related_event: mongoose.Types.ObjectId | null;
+  related_question: mongoose.Types.ObjectId | null;
   is_read: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -43,6 +51,10 @@ const NotificationSchema = new Schema<INotification>(
         "announcement",
         "new_message",
         "badge_earned",
+        "question_answered",
+        "answer_accepted",
+        "question_upvoted",
+        "answer_upvoted",
       ] as NotificationType[],
       required: true,
       index: true,
@@ -59,6 +71,11 @@ const NotificationSchema = new Schema<INotification>(
     },
     related_team: { type: Schema.Types.ObjectId, ref: "Team", default: null },
     related_event: { type: Schema.Types.ObjectId, ref: "Event", default: null },
+    related_question: {
+      type: Schema.Types.ObjectId,
+      ref: "Question",
+      default: null,
+    },
     is_read: { type: Boolean, default: false, index: true },
   },
   { timestamps: true },

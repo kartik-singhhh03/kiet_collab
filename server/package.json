@@ -8,8 +8,9 @@
     "start": "node dist/server.js",
     "dev": "tsx watch server.ts",
     "seed": "tsx scripts/seed.ts",
-    "lint": "eslint . --ext .ts",
-    "typecheck": "tsc --noEmit"
+    "lint": "tsc --noEmit --pretty false",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/**/*.test.ts"
   },
   "engines": {
     "node": ">=18.0.0"

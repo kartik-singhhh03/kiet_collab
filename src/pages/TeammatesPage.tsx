@@ -1,5 +1,12 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import RadarPage from "./RadarPage";
+import InviteTeamModal from "../components/InviteTeamModal";
+import {
+  searchCollaborators,
+  type Collaborator,
+  ApiError,
+} from "../lib/teammates";
+import { getToken, resolveAssetUrl } from "../lib/api";
 import {
   Search,
   SlidersHorizontal,
@@ -17,9 +24,9 @@ import {
   GraduationCap,
   Radio,
   List,
+  Loader2,
+  MessageSquare,
 } from "lucide-react";
-
-const API = (import.meta as any).env?.VITE_API_URL || "http://localhost:3000";
 
 /* ═══════════════════════════════════════════════════
    BRAND TOKENS
@@ -98,199 +105,49 @@ function StyleInject() {
 }
 
 /* ═══════════════════════════════════════════════════
-   MOCK DATA
+   TYPES (real discovery results — no mock users)
 ═══════════════════════════════════════════════════ */
-interface Teammate {
-  id: number;
-  name: string;
-  branch: string;
+type Teammate = Collaborator & {
+  /** legacy card fields mapped from Collaborator */
   year: number;
-  gender: "male" | "female" | "other";
-  skills: string[];
-  interests: string[];
-  bio: string;
   available: boolean;
   github?: string;
   linkedin?: string;
   website?: string;
-  hackathons: number;
-  projects: number;
+  hackathons?: number;
+  projects?: number;
+};
+
+function toTeammate(c: Collaborator): Teammate {
+  return {
+    ...c,
+    id: String(c.id ?? c._id),
+    year: Number(c.academicYear ?? 0) || 0,
+    available: c.availability_status === "available",
+    github: c.github_url,
+    linkedin: c.linkedin_url,
+    website: c.website_url,
+    skills: c.skills ?? [],
+    interests: c.interests ?? [],
+  };
 }
 
-const MOCK: Teammate[] = [
-  {
-    id: 1,
-    name: "Priya Sharma",
-    branch: "CSE",
-    year: 3,
-    gender: "female",
-    skills: ["React", "TypeScript", "Node.js", "MongoDB"],
-    interests: ["Hackathons", "Open Source", "UI/UX"],
-    bio: "Building impactful web apps. Hackathon finalist × 3. Looking for teammates for SIH 2025.",
-    available: true,
-    github: "priyasharma",
-    linkedin: "priya-sharma",
-    hackathons: 6,
-    projects: 4,
-  },
-  {
-    id: 2,
-    name: "Arjun Mehta",
-    branch: "IT",
-    year: 3,
-    gender: "male",
-    skills: ["Python", "Machine Learning", "TensorFlow", "FastAPI"],
-    interests: ["AI/ML", "Research", "Data Science"],
-    bio: "ML enthusiast. Published paper on crop disease detection. SIH finisher.",
-    available: true,
-    github: "arjunml",
-    hackathons: 4,
-    projects: 6,
-  },
-  {
-    id: 3,
-    name: "Sneha Gupta",
-    branch: "CSE",
-    year: 2,
-    gender: "female",
-    skills: ["Flutter", "Dart", "Firebase", "UI/UX", "Figma"],
-    interests: ["App Development", "Design", "AR/VR"],
-    bio: "Full-stack mobile dev. Designed 5 production apps. Looking for AI teammate.",
-    available: true,
-    github: "sneha-dev",
-    linkedin: "sneha-gupta-dev",
-    hackathons: 3,
-    projects: 5,
-  },
-  {
-    id: 4,
-    name: "Rohan Verma",
-    branch: "ECE",
-    year: 4,
-    gender: "male",
-    skills: ["Embedded C", "Arduino", "IoT", "Python", "MATLAB"],
-    interests: ["IoT", "Robotics", "Electronics"],
-    bio: "Hardware + Software. Built an autonomous line-following bot. SIH 2024 finalist.",
-    available: false,
-    hackathons: 5,
-    projects: 3,
-  },
-  {
-    id: 5,
-    name: "Aisha Khan",
-    branch: "CSE",
-    year: 1,
-    gender: "female",
-    skills: ["HTML", "CSS", "JavaScript", "React"],
-    interests: ["Web Development", "Hackathons", "Open Source"],
-    bio: "Freshman with big dreams. Currently learning React and building side projects.",
-    available: true,
-    github: "aisha-dev",
-    hackathons: 1,
-    projects: 2,
-  },
-  {
-    id: 6,
-    name: "Vikram Singh",
-    branch: "IT",
-    year: 4,
-    gender: "male",
-    skills: ["Java", "Spring Boot", "PostgreSQL", "Docker", "AWS"],
-    interests: ["Cloud Computing", "DevOps", "Backend"],
-    bio: "Backend specialist. Interned at a startup. Likes clean architecture and coffee.",
-    available: false,
-    linkedin: "vikram-singh-dev",
-    hackathons: 3,
-    projects: 7,
-  },
-  {
-    id: 7,
-    name: "Nandini Joshi",
-    branch: "CSE",
-    year: 3,
-    gender: "female",
-    skills: ["Python", "Data Science", "Pandas", "Scikit-Learn", "Power BI"],
-    interests: ["Data Science", "AI/ML", "Research"],
-    bio: "Data scientist in the making. Kaggle contributor. Loves storytelling with data.",
-    available: true,
-    github: "nandini-ds",
-    linkedin: "nandini-joshi",
-    hackathons: 2,
-    projects: 4,
-  },
-  {
-    id: 8,
-    name: "Dev Patel",
-    branch: "ME",
-    year: 2,
-    gender: "male",
-    skills: ["SolidWorks", "AutoCAD", "Python", "Arduino"],
-    interests: ["Robotics", "IoT", "Manufacturing"],
-    bio: "Mech + Code hybrid. Building a drone from scratch. Needs a software teammate.",
-    available: true,
-    hackathons: 2,
-    projects: 3,
-  },
-  {
-    id: 9,
-    name: "Ritika Agarwal",
-    branch: "CSE",
-    year: 4,
-    gender: "female",
-    skills: ["React", "Next.js", "Go", "PostgreSQL", "Redis"],
-    interests: ["Web Development", "Open Source", "Entrepreneurship"],
-    bio: "Full-stack senior. Loves system design and building scalable apps. GSoC aspirant.",
-    available: true,
-    github: "ritika-dev",
-    linkedin: "ritika-agarwal",
-    hackathons: 8,
-    projects: 9,
-  },
-  {
-    id: 10,
-    name: "Kabir Malhotra",
-    branch: "IT",
-    year: 2,
-    gender: "male",
-    skills: ["Cybersecurity", "Kali Linux", "Networking", "Python"],
-    interests: ["Cybersecurity", "Ethical Hacking", "CTF"],
-    bio: "CTF player. Placed top 5% in national ethical hacking competitions.",
-    available: true,
-    github: "kabir-sec",
-    hackathons: 3,
-    projects: 2,
-  },
-  {
-    id: 11,
-    name: "Pooja Rao",
-    branch: "ECE",
-    year: 3,
-    gender: "female",
-    skills: ["VLSI", "Verilog", "Python", "Signal Processing"],
-    interests: ["Electronics", "Research", "Embedded Systems"],
-    bio: "VLSI design enthusiast. Published in IEEE. Looking for app-dev teammates.",
-    available: false,
-    linkedin: "pooja-rao-vlsi",
-    hackathons: 1,
-    projects: 4,
-  },
-  {
-    id: 12,
-    name: "Ansh Saxena",
-    branch: "CSE",
-    year: 1,
-    gender: "male",
-    skills: ["C++", "Data Structures", "Competitive Programming"],
-    interests: ["Competitive Programming", "Hackathons", "AI/ML"],
-    bio: "Codeforces Expert. Loves problem solving. Looking for team for hackathons.",
-    available: true,
-    github: "ansh-cp",
-    hackathons: 2,
-    projects: 1,
-  },
-];
-
-const ALL_SKILLS = [...new Set(MOCK.flatMap((m) => m.skills))].sort();
+const ALL_SKILLS = [
+  "React",
+  "TypeScript",
+  "Node.js",
+  "Python",
+  "Machine Learning",
+  "Flutter",
+  "Java",
+  "Go",
+  "MongoDB",
+  "PostgreSQL",
+  "AWS",
+  "Figma",
+  "C++",
+  "IoT",
+].sort();
 const BRANCHES = ["All", "CSE", "IT", "ECE", "EEE", "ME", "CE", "MBA", "MCA"];
 const YEARS = ["All", "1st Year", "2nd Year", "3rd Year", "4th Year"];
 const GENDERS = ["All", "Female", "Male", "Other"];
@@ -899,57 +756,26 @@ interface CardProps {
   mate: Teammate;
   selectedSkills: string[];
   delay: number;
-  token?: string;
+  currentUserId: string;
+  onMessage?: (userId: string) => void;
 }
-function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
+function TeammateCard({
+  mate,
+  selectedSkills,
+  delay,
+  currentUserId,
+  onMessage,
+}: CardProps) {
   const [invited, setInvited] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
   const yearLabel =
-    ["", "1st", "2nd", "3rd", "4th"][mate.year] ?? `${mate.year}th`;
-
-  const handleInvite = async () => {
-    if (invited || loading) return;
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch(`${API}/api/invites`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ toUserId: String(mate.id) }),
-      });
-      // Gracefully handle mock-data scenario (IDs won't match real DB)
-      if (res.ok || res.status === 400) {
-        setInvited(true);
-      } else if (res.status === 401) {
-        setError("Please log in again.");
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setError(data?.message || "Failed to send invite.");
-        // Optimistic success for demo / mock mode
-        setInvited(true);
-      }
-    } catch {
-      // Network error or backend not running — optimistic for demo
-      setInvited(true);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Clear error after 3s
-  useEffect(() => {
-    if (error) {
-      const t = setTimeout(() => setError(""), 3000);
-      return () => clearTimeout(t);
-    }
-  }, [error]);
+    mate.year > 0
+      ? (["", "1st", "2nd", "3rd", "4th"][mate.year] ?? `${mate.year}th`)
+      : "";
 
   const visibleSkills = mate.skills.slice(0, 4);
   const extra = mate.skills.length - visibleSkills.length;
+  const score = mate.compatibilityScore ?? 0;
 
   return (
     <div
@@ -966,6 +792,15 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
         animationDelay: `${delay}ms`,
       }}
     >
+      {inviteOpen && (
+        <InviteTeamModal
+          toUser={{ id: String(mate.id), name: mate.name }}
+          currentUserId={currentUserId}
+          onClose={() => setInviteOpen(false)}
+          onSent={() => setInvited(true)}
+        />
+      )}
+
       {/* Top row: avatar + info + availability */}
       <div style={{ display: "flex", alignItems: "flex-start", gap: "0.9rem" }}>
         <Avatar name={mate.name} size={46} />
@@ -1006,6 +841,20 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
                 display: "inline-block",
               }}
             />
+            <span
+              style={{
+                marginLeft: "auto",
+                fontSize: "0.72rem",
+                fontWeight: 800,
+                color: B.dark,
+                fontFamily: FONT,
+                background: B.active,
+                padding: "0.2rem 0.55rem",
+                borderRadius: 999,
+              }}
+            >
+              {score}% match
+            </span>
           </div>
           <div
             style={{
@@ -1026,32 +875,58 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
                 gap: "0.25rem",
               }}
             >
-              <GraduationCap size={11} /> {mate.branch} · {yearLabel} Year
+              <GraduationCap size={11} /> {mate.branch || "—"}
+              {yearLabel ? ` · ${yearLabel} Year` : ""}
             </span>
           </div>
         </div>
       </div>
 
+      {(mate.reasons ?? []).slice(0, 3).map((r) => (
+        <p
+          key={r}
+          style={{
+            margin: 0,
+            fontSize: "0.72rem",
+            color: B.muted,
+            fontFamily: FONT,
+          }}
+        >
+          · {r}
+        </p>
+      ))}
+
       {/* Bio */}
-      <p
-        style={{
-          fontSize: "0.8rem",
-          color: B.muted,
-          fontFamily: FONT,
-          lineHeight: 1.6,
-          overflow: "hidden",
-          display: "-webkit-box",
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: "vertical",
-        }}
-      >
-        {mate.bio}
-      </p>
+      {mate.bio && (
+        <p
+          style={{
+            fontSize: "0.8rem",
+            color: B.muted,
+            fontFamily: FONT,
+            lineHeight: 1.6,
+            overflow: "hidden",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+          }}
+        >
+          {mate.bio}
+        </p>
+      )}
 
       {/* Skills */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
         {visibleSkills.map((s) => (
-          <SkillTag key={s} label={s} highlight={selectedSkills.includes(s)} />
+          <SkillTag
+            key={s}
+            label={s}
+            highlight={
+              selectedSkills.some((x) => x.toLowerCase() === s.toLowerCase()) ||
+              (mate.sharedSkills ?? []).some(
+                (x) => x.toLowerCase() === s.toLowerCase(),
+              )
+            }
+          />
         ))}
         {extra > 0 && (
           <span
@@ -1072,16 +947,17 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
         )}
       </div>
 
-      {/* Stats row */}
+      {/* Stats row — compatibility instead of mock hackathon counts */}
       <div
         style={{
           display: "flex",
           gap: "1rem",
           paddingTop: "0.75rem",
           borderTop: `1px solid ${B.border}`,
+          alignItems: "center",
         }}
       >
-        <div style={{ textAlign: "center" }}>
+        <div>
           <p
             style={{
               fontSize: "1rem",
@@ -1089,22 +965,23 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
               color: B.dark,
               fontFamily: FONT,
               letterSpacing: "-0.04em",
+              margin: 0,
             }}
           >
-            {mate.hackathons}
+            {(mate.sharedSkills ?? []).length}
           </p>
           <p
             style={{
               fontSize: "0.68rem",
               color: B.muted,
               fontFamily: FONT,
-              marginTop: "1px",
+              margin: "1px 0 0",
             }}
           >
-            Hackathons
+            Shared skills
           </p>
         </div>
-        <div style={{ textAlign: "center" }}>
+        <div>
           <p
             style={{
               fontSize: "1rem",
@@ -1112,52 +989,48 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
               color: B.dark,
               fontFamily: FONT,
               letterSpacing: "-0.04em",
+              margin: 0,
             }}
           >
-            {mate.projects}
+            {(mate.sharedInterests ?? []).length}
           </p>
           <p
             style={{
               fontSize: "0.68rem",
               color: B.muted,
               fontFamily: FONT,
-              marginTop: "1px",
+              margin: "1px 0 0",
             }}
           >
-            Projects
+            Shared interests
           </p>
         </div>
         <div style={{ flex: 1 }} />
-        {/* Social icons */}
         <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
           {mate.github && (
             <a
-              href={`https://github.com/${mate.github}`}
+              href={
+                mate.github.startsWith("http")
+                  ? mate.github
+                  : `https://github.com/${mate.github}`
+              }
               target="_blank"
               rel="noreferrer"
-              style={{
-                color: B.muted,
-                display: "flex",
-                transition: "color 0.15s",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.color = B.dark)}
-              onMouseLeave={(e) => (e.currentTarget.style.color = B.muted)}
+              style={{ color: B.muted, display: "flex" }}
             >
               <Github size={15} />
             </a>
           )}
           {mate.linkedin && (
             <a
-              href={`https://linkedin.com/in/${mate.linkedin}`}
+              href={
+                mate.linkedin.startsWith("http")
+                  ? mate.linkedin
+                  : `https://linkedin.com/in/${mate.linkedin}`
+              }
               target="_blank"
               rel="noreferrer"
-              style={{
-                color: B.muted,
-                display: "flex",
-                transition: "color 0.15s",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.color = B.dark)}
-              onMouseLeave={(e) => (e.currentTarget.style.color = B.muted)}
+              style={{ color: B.muted, display: "flex" }}
             >
               <Linkedin size={15} />
             </a>
@@ -1167,13 +1040,7 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
               href={mate.website}
               target="_blank"
               rel="noreferrer"
-              style={{
-                color: B.muted,
-                display: "flex",
-                transition: "color 0.15s",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.color = B.dark)}
-              onMouseLeave={(e) => (e.currentTarget.style.color = B.muted)}
+              style={{ color: B.muted, display: "flex" }}
             >
               <Globe size={15} />
             </a>
@@ -1181,12 +1048,37 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
         </div>
       </div>
 
+      <div style={{ display: "flex", gap: "0.5rem" }}>
+        {onMessage && (
+          <button
+            type="button"
+            onClick={() => onMessage(String(mate.id))}
+            style={{
+              flex: 1,
+              padding: "0.72rem",
+              borderRadius: "999px",
+              border: `1.5px solid ${B.border}`,
+              cursor: "pointer",
+              background: B.card,
+              color: B.dark,
+              fontSize: "0.85rem",
+              fontWeight: 700,
+              fontFamily: FONT,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "0.45rem",
+            }}
+          >
+            <MessageSquare size={14} /> Message
+          </button>
+        )}
       <button
         className="tf-invite-btn"
-        onClick={handleInvite}
-        disabled={invited || loading}
+        onClick={() => setInviteOpen(true)}
+        disabled={invited}
         style={{
-          width: "100%",
+          flex: 1,
           padding: "0.72rem",
           borderRadius: "999px",
           border: "none",
@@ -1203,22 +1095,7 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
           gap: "0.45rem",
         }}
       >
-        {loading ? (
-          <>
-            <span
-              style={{
-                width: 14,
-                height: 14,
-                border: "2px solid rgba(255,255,255,0.35)",
-                borderTop: "2px solid #fff",
-                borderRadius: "50%",
-                animation: "tfSpin 0.75s linear infinite",
-                display: "inline-block",
-              }}
-            />
-            Sending…
-          </>
-        ) : invited ? (
+        {invited ? (
           <>
             <UserCheck size={15} /> Request Sent
           </>
@@ -1228,19 +1105,7 @@ function TeammateCard({ mate, selectedSkills, delay, token }: CardProps) {
           </>
         )}
       </button>
-      {error && (
-        <p
-          style={{
-            fontSize: "0.72rem",
-            color: "#E53E6A",
-            fontFamily: FONT,
-            textAlign: "center",
-            marginTop: "-0.5rem",
-          }}
-        >
-          {error}
-        </p>
-      )}
+      </div>
     </div>
   );
 }
@@ -1334,15 +1199,26 @@ function EmptyState({ onReset }: { onReset: () => void }) {
 export interface TeammatesPageUser {
   id: string;
   name: string;
-  email: string;
+  email?: string;
   avatar?: string;
 }
 
-export default function TeammatesPage({ user }: { user: TeammatesPageUser }) {
+export default function TeammatesPage({
+  user,
+  onOpenMessages,
+}: {
+  user: TeammatesPageUser;
+  onOpenMessages?: (peerUserId?: string) => void;
+}) {
   const [view, setView] = useState<"radar" | "list">("radar");
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
-  const [_filterOpen, setFilterOpen] = useState(false); // mobile panel
-  const token = localStorage.getItem("accessToken") || "";
+  const [_filterOpen, setFilterOpen] = useState(false);
+  const [results, setResults] = useState<Teammate[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
   const yearNumMap: Record<string, number> = {
     "1st Year": 1,
@@ -1351,37 +1227,71 @@ export default function TeammatesPage({ user }: { user: TeammatesPageUser }) {
     "4th Year": 4,
   };
 
-  const results = useMemo(() => {
-    return MOCK.filter((m) => {
-      const q = filters.search.toLowerCase();
-      if (
-        q &&
-        !m.name.toLowerCase().includes(q) &&
-        !m.skills.join(" ").toLowerCase().includes(q) &&
-        !m.branch.toLowerCase().includes(q) &&
-        !m.bio.toLowerCase().includes(q)
-      )
-        return false;
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(filters.search), 280);
+    return () => clearTimeout(t);
+  }, [filters.search]);
 
-      if (
-        filters.skills.length > 0 &&
-        !filters.skills.some((s) => m.skills.includes(s))
-      )
-        return false;
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      if (!getToken()) {
+        setError("Please sign in to discover collaborators.");
+        setResults([]);
+        return;
+      }
+      const res = await searchCollaborators({
+        q: debouncedSearch || undefined,
+        skills: filters.skills.length ? filters.skills : undefined,
+        branch: filters.branch !== "All" ? filters.branch : undefined,
+        gender: filters.gender !== "All" ? filters.gender : undefined,
+        academicYear:
+          filters.year !== "All" ? yearNumMap[filters.year] : undefined,
+        availability: filters.availableOnly ? "available" : undefined,
+        sort: "compatibility",
+        page,
+        limit: view === "radar" ? 40 : 24,
+      });
+      setResults((res.data ?? []).map(toTeammate));
+      setTotal(res.pagination?.total ?? res.data?.length ?? 0);
+    } catch (err) {
+      setResults([]);
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : "Failed to load collaborators",
+      );
+    } finally {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    debouncedSearch,
+    filters.skills,
+    filters.branch,
+    filters.gender,
+    filters.year,
+    filters.availableOnly,
+    page,
+    view,
+  ]);
 
-      if (filters.gender !== "All" && m.gender !== filters.gender.toLowerCase())
-        return false;
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-      if (filters.branch !== "All" && m.branch !== filters.branch) return false;
-
-      if (filters.year !== "All" && m.year !== yearNumMap[filters.year])
-        return false;
-
-      if (filters.availableOnly && !m.available) return false;
-
-      return true;
-    });
-  }, [filters]);
+  useEffect(() => {
+    setPage(1);
+  }, [
+    filters.skills,
+    filters.branch,
+    filters.year,
+    filters.gender,
+    filters.availableOnly,
+    debouncedSearch,
+    view,
+  ]);
 
   const activeFilterCount = [
     filters.skills.length > 0,
@@ -1390,6 +1300,13 @@ export default function TeammatesPage({ user }: { user: TeammatesPageUser }) {
     filters.year !== "All",
     filters.availableOnly,
   ].filter(Boolean).length;
+
+  const radarUser = {
+    id: String(user.id),
+    name: user.name,
+    email: user.email,
+    avatar: resolveAssetUrl(user.avatar),
+  };
 
   return (
     <>
@@ -1452,10 +1369,65 @@ export default function TeammatesPage({ user }: { user: TeammatesPageUser }) {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => void load()}
+            title="Refresh"
+            style={{
+              marginLeft: 4,
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: B.muted,
+              display: "flex",
+              padding: "0.35rem",
+            }}
+          >
+            <RefreshCw size={14} />
+          </button>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.6rem",
+            background: B.card,
+            border: `1.5px solid ${B.border}`,
+            borderRadius: "0.875rem",
+            padding: "0.7rem 1rem",
+            boxShadow: B.shadow,
+          }}
+        >
+          <Search size={17} style={{ color: B.muted, flexShrink: 0 }} />
+          <input
+            value={filters.search}
+            onChange={(e) =>
+              setFilters((p) => ({ ...p, search: e.target.value }))
+            }
+            placeholder="Search by name, skill, branch, or keyword…"
+            style={{
+              border: "none",
+              outline: "none",
+              background: "transparent",
+              fontSize: "0.9rem",
+              color: B.dark,
+              fontFamily: FONT,
+              flex: 1,
+            }}
+          />
         </div>
 
         {/* ── Radar view ── */}
-        {view === "radar" && <RadarPage user={user} />}
+        {view === "radar" && (
+          <RadarPage
+            user={radarUser}
+            candidates={results}
+            loading={loading}
+            error={error}
+            onMessage={onOpenMessages}
+          />
+        )}
 
         {/* ── List view ── */}
         {view === "list" && (
@@ -1601,13 +1573,33 @@ export default function TeammatesPage({ user }: { user: TeammatesPageUser }) {
                   filters={filters}
                   onChange={setFilters}
                   resultCount={results.length}
-                  totalCount={MOCK.length}
+                  totalCount={total}
                 />
               </div>
 
               {/* Cards grid */}
               <div style={{ flex: 1, minWidth: 0 }}>
-                {results.length === 0 ? (
+                {loading ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "center",
+                      padding: "3rem",
+                    }}
+                  >
+                    <Loader2
+                      size={28}
+                      style={{
+                        color: B.muted,
+                        animation: "tfSpin 1s linear infinite",
+                      }}
+                    />
+                  </div>
+                ) : error ? (
+                  <p style={{ color: "#E53E6A", fontFamily: FONT, fontSize: 13 }}>
+                    {error}
+                  </p>
+                ) : results.length === 0 ? (
                   <div
                     style={{
                       background: B.card,
@@ -1629,8 +1621,8 @@ export default function TeammatesPage({ user }: { user: TeammatesPageUser }) {
                         fontWeight: 600,
                       }}
                     >
-                      {results.length} student{results.length !== 1 ? "s" : ""}{" "}
-                      found
+                      {results.length} of {total} student
+                      {total !== 1 ? "s" : ""}
                       {activeFilterCount > 0 &&
                         ` · ${activeFilterCount} filter${activeFilterCount > 1 ? "s" : ""} active`}
                     </p>
@@ -1648,7 +1640,8 @@ export default function TeammatesPage({ user }: { user: TeammatesPageUser }) {
                           mate={mate}
                           selectedSkills={filters.skills}
                           delay={i * 45}
-                          token={token}
+                          currentUserId={String(user.id)}
+                          onMessage={onOpenMessages}
                         />
                       ))}
                     </div>

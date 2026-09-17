@@ -79,9 +79,18 @@ export interface IUser extends Document {
   availability_status: AvailabilityStatus;
   lastActive: Date;
 
-  // Gamification
+  /**
+   * First-login onboarding has been submitted.
+   * Independent of auto-filled email fields so new students still see onboarding once.
+   */
+  onboardingCompleted: boolean;
+
+  // Gamification (Phase 9 — do not use for forum)
   points: number;
   badges: string[];
+
+  /** Q&A forum reputation (Phase 6) — ledger-backed, separate from points */
+  forumReputation: number;
 
   comparePassword(candidate: string): Promise<boolean>;
 }
@@ -102,7 +111,7 @@ const UserSchema = new Schema<IUser>(
         message: "Email must end with @kiet.edu",
       },
     },
-    password: { type: String, required: true, minlength: 6, select: false },
+    password: { type: String, required: true, minlength: 8, select: false },
     avatar: { type: String, default: "" },
     role: {
       type: String,
@@ -156,9 +165,14 @@ const UserSchema = new Schema<IUser>(
     },
     lastActive: { type: Date, default: Date.now },
 
-    // Gamification
+    onboardingCompleted: { type: Boolean, default: false, index: true },
+
+    // Gamification (Phase 9)
     points: { type: Number, default: 0, min: 0 },
     badges: { type: [String], default: [] },
+
+    // Forum reputation (Phase 6) — adjusted via ForumReputationEvent ledger
+    forumReputation: { type: Number, default: 0 },
   },
   {
     timestamps: true,

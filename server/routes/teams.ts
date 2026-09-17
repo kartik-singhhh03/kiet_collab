@@ -5,6 +5,7 @@ import {
   removeMember,
   getTeam,
   getMyTeams,
+  getTeamsForEvent,
   getTeamMessages,
   deleteTeam,
   leaveTeam,
@@ -24,9 +25,9 @@ router.delete("/leave/:teamId", leaveTeam);
 router.delete("/:teamId", deleteTeam);
 
 // ─── Read  ────────────────────────────────────────────────────────────────────
-// /user/my-teams MUST be before /:teamId — prevents Express treating
-// the literal string "my-teams" as a MongoDB ObjectId.
+// Static paths MUST be before /:teamId
 router.get("/user/my-teams", getMyTeams);
+router.get("/event/:eventId", getTeamsForEvent);
 router.get("/:teamId/messages", getTeamMessages);
 router.get("/:teamId", getTeam);
 

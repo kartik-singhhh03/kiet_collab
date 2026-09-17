@@ -1,5 +1,5 @@
 ﻿import React, { useState, useRef, useEffect, useCallback } from "react";
-import { createSocket } from "../socket";
+import { createSocket, getSharedSocket } from "../lib/socket";
 import {
   Send,
   Smile,
@@ -961,7 +961,7 @@ export default function TeamChatPage({ teamId }: { teamId: string }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [members, setMembers] = useState<ChatMember[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
-  const [currentUserName, setCurrentUserName] = useState("");
+  const [, setCurrentUserName] = useState("");
   const [teamName, setTeamName] = useState("");
   const [loading, setLoading] = useState(true);
   const [typingMap, setTypingMap] = useState<Record<string, string>>({}); // userId â†’ name
@@ -1045,15 +1045,17 @@ export default function TeamChatPage({ teamId }: { teamId: string }) {
 
     init();
 
-    /* â”€â”€ Socket â”€â”€ */
-    const sock = createSocket(token);
+    /* ── Socket ── */
+    const sock = getSharedSocket() ?? createSocket(token);
     socketRef.current = sock;
 
-    sock.on("connect", () => {
+    const onConnect = () => {
       sock.emit("joinRoom", { teamId });
-    });
+    };
+    if (sock.connected) onConnect();
+    sock.on("connect", onConnect);
 
-    sock.on("receiveMessage", (raw: any) => {
+    const onReceive = (raw: any) => {
       if (!alive) return;
       const msg: ChatMessage = {
         _id: raw._id,
@@ -1065,11 +1067,9 @@ export default function TeamChatPage({ teamId }: { teamId: string }) {
         reactions: [],
       };
       setMessages((prev) => {
-        // Prevent duplicate if we sent it ourselves
         if (prev.some((m) => m._id === msg._id)) return prev;
         return [...prev, msg];
       });
-      // Add sender to members list if new
       setMembers((prev) => {
         if (prev.some((m) => m._id === msg.sender_id)) return prev;
         return [
@@ -1081,29 +1081,52 @@ export default function TeamChatPage({ teamId }: { teamId: string }) {
           },
         ];
       });
-    });
+    };
 
-    sock.on(
-      "typing:start",
-      ({ userId, name }: { userId: string; name: string }) => {
-        if (!alive) return;
-        setTypingMap((prev) => ({ ...prev, [userId]: name }));
-      },
-    );
+    sock.on("receiveMessage", onReceive);
 
-    sock.on("typing:stop", ({ userId }: { userId: string }) => {
+    const onTypingStart = ({
+      userId,
+      name,
+      teamId: tid,
+    }: {
+      userId: string;
+      name: string;
+      teamId?: string;
+    }) => {
       if (!alive) return;
+      if (tid && tid !== teamId) return;
+      setTypingMap((prev) => ({ ...prev, [userId]: name }));
+    };
+
+    const onTypingStop = ({
+      userId,
+      teamId: tid,
+    }: {
+      userId: string;
+      teamId?: string;
+    }) => {
+      if (!alive) return;
+      if (tid && tid !== teamId) return;
       setTypingMap((prev) => {
         const n = { ...prev };
         delete n[userId];
         return n;
       });
-    });
+    };
+
+    sock.on("typing:start", onTypingStart);
+    sock.on("typing:stop", onTypingStop);
 
     return () => {
       alive = false;
       sock.emit("leaveRoom", { teamId });
-      sock.disconnect();
+      sock.emit("typing:stop", { teamId });
+      sock.off("connect", onConnect);
+      sock.off("receiveMessage", onReceive);
+      sock.off("typing:start", onTypingStart);
+      sock.off("typing:stop", onTypingStop);
+      // Do NOT disconnect shared socket — other features may use it
       socketRef.current = null;
       if (typingStop.current) clearTimeout(typingStop.current);
     };

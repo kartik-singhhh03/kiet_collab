@@ -1,150 +1,146 @@
-import { Request, Response } from 'express';
-import User from '../models/User.js';
-import { signToken } from '../utils/jwt.js';
-import { sendSuccess, sendError } from '../utils/response.js';
-import { asyncHandler } from '../utils/asyncHandler.js';
+import { Request, Response } from "express";
+import User from "../models/User.js";
+import { signToken } from "../utils/jwt.js";
+import { sendSuccess, sendError } from "../utils/response.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
+import { parseKietEmail, isKietDomain } from "../utils/parseKietEmail.js";
+import {
+  toPublicUser,
+  isOnboardingComplete,
+  hasRequiredOnboardingFields,
+} from "../utils/profile.js";
 
-const KIET_EMAIL_DOMAIN = '@kiet.edu';
+const MIN_PASSWORD_LENGTH = 8;
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-/** Strip sensitive / internal fields before sending to client */
-function sanitiseUser(user: any) {
-  const obj = user.toObject ? user.toObject() : { ...user };
-  delete obj.password;
-  delete obj.__v;
-  return obj;
-}
-
-/** Validate password strength (min 6 chars) */
 function validatePassword(password: string): string | null {
-  if (!password || password.length < 6) {
-    return 'Password must be at least 6 characters';
+  if (!password || password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
   }
   return null;
 }
 
+/**
+ * Existing students who already filled a profile before onboardingCompleted
+ * existed should not be forced through first-login onboarding again.
+ */
+async function maybeBackfillOnboarding(user: InstanceType<typeof User>) {
+  if (isOnboardingComplete(user)) return;
+  if (hasRequiredOnboardingFields(user)) {
+    user.onboardingCompleted = true;
+    await user.save({ validateModifiedOnly: true });
+  }
+}
+
 // ─── POST /api/auth/signup ────────────────────────────────────────────────────
 /**
- * Register a new KIET Collab user.
- * Body: { name, email, password, gender?, branch?, passout_year?, skills?, interests?, role? }
+ * Register a new KIET student.
+ * Body: { name, email, password }
+ * Role is always `student` — never taken from the client.
+ * Branch and passout_year are derived from the institutional email.
  */
 export const signup = asyncHandler(async (req: Request, res: Response) => {
-  const {
-    name, email, password,
-    gender, branch, passout_year,
-    skills, interests,
-    department,
-    role,
-  } = req.body ?? {};
+  const { name, email, password } = req.body ?? {};
 
-  // ── Required fields ────────────────────────────────────────────────────────
   if (!name || !email || !password) {
-    return sendError(res, 'name, email, and password are required');
+    return sendError(res, "name, email, and password are required");
   }
 
-  // ── KIET email gate ────────────────────────────────────────────────────────
-  const normalizedEmail = String(email).toLowerCase().trim();
-  if (!normalizedEmail.endsWith(KIET_EMAIL_DOMAIN)) {
-    return sendError(res, `Only ${KIET_EMAIL_DOMAIN} email addresses are allowed`);
+  const trimmedName = String(name).trim();
+  if (!trimmedName) {
+    return sendError(res, "name is required");
+  }
+  if (trimmedName.length > 100) {
+    return sendError(res, "name must be 100 characters or fewer");
   }
 
-  // ── Password strength ──────────────────────────────────────────────────────
   const pwError = validatePassword(String(password));
   if (pwError) return sendError(res, pwError);
 
-  // ── Passout year validation ────────────────────────────────────────────────
-  const currentYear = new Date().getFullYear();
-  const parsedPassoutYear = passout_year ? parseInt(String(passout_year), 10) : currentYear + 1;
-  if (
-    isNaN(parsedPassoutYear) ||
-    parsedPassoutYear < currentYear - 10 ||
-    parsedPassoutYear > currentYear + 10
-  ) {
-    return sendError(
-      res,
-      `passout_year must be a valid year (e.g. ${
-        currentYear + 1
-      } for a student graduating next year)`
-    );
+  let parsed;
+  try {
+    parsed = parseKietEmail(String(email));
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Invalid KIET email address";
+    return sendError(res, message);
   }
 
-  // ── Duplicate check ────────────────────────────────────────────────────────
+  const normalizedEmail = String(email).toLowerCase().trim();
+
   const existing = await User.findOne({ email: normalizedEmail });
   if (existing) {
-    return sendError(res, 'An account with this email already exists', 409);
+    return sendError(res, "An account with this email already exists", 409);
   }
 
-  // ── Create user ────────────────────────────────────────────────────────────
-  // Admin / judge roles cannot be self-assigned
-  const safeRole = (['student', 'faculty'] as const).includes(role) ? role : 'student';
-
   const user = await User.create({
-    name:       String(name).trim(),
-    email:      normalizedEmail,
+    name: trimmedName,
+    email: normalizedEmail,
     password,
-    gender:       gender     ?? 'prefer_not_to_say',
-    branch:       branch     ?? '',
-    passout_year: parsedPassoutYear,
-    department:   department ?? '',
-    skills:     Array.isArray(skills)    ? skills    : [],
-    interests:  Array.isArray(interests) ? interests : [],
-    role:       safeRole,
+    branch: parsed.canonicalBranch,
+    passout_year: parsed.batch_end_year,
+    department: parsed.canonicalBranch,
+    role: "student",
+    onboardingCompleted: false,
   });
 
   const token = signToken(String(user._id));
   sendSuccess(
     res,
-    { message: 'Account created successfully', token, user: sanitiseUser(user) },
-    201
+    {
+      message: "Account created successfully",
+      token,
+      user: toPublicUser(user),
+    },
+    201,
   );
 });
 
-// ── Keep /register as an alias so existing integrations don't break ───────────
 export const register = signup;
 
 // ─── POST /api/auth/login ─────────────────────────────────────────────────────
-/**
- * Authenticate an existing user.
- * Body: { email, password }
- */
 export const login = asyncHandler(async (req: Request, res: Response) => {
   const { email, password } = req.body ?? {};
 
   if (!email || !password) {
-    return sendError(res, 'email and password are required');
+    return sendError(res, "email and password are required");
   }
 
   const normalizedEmail = String(email).toLowerCase().trim();
 
-  // select: false on password — must explicitly request it
-  const user = await User.findOne({ email: normalizedEmail }).select('+password');
+  if (!isKietDomain(normalizedEmail)) {
+    return sendError(res, "Only @kiet.edu email addresses are allowed");
+  }
+
+  const user = await User.findOne({ email: normalizedEmail }).select(
+    "+password",
+  );
   if (!user) {
-    // Same error message regardless of whether email exists (prevents enumeration)
-    return sendError(res, 'Invalid email or password', 401);
+    return sendError(res, "Invalid email or password", 401);
   }
 
   const match = await user.comparePassword(String(password));
   if (!match) {
-    return sendError(res, 'Invalid email or password', 401);
+    return sendError(res, "Invalid email or password", 401);
   }
 
-  // Bump lastActive
   user.lastActive = new Date();
+  await maybeBackfillOnboarding(user);
   await user.save({ validateModifiedOnly: true });
 
   const token = signToken(String(user._id));
-  sendSuccess(res, { token, user: sanitiseUser(user) });
+  sendSuccess(res, { token, user: toPublicUser(user) });
 });
 
 // ─── POST /api/auth/logout ────────────────────────────────────────────────────
-/** Stateless JWT — client simply discards the token. */
+/** Stateless JWT — client discards the token. */
 export const logout = asyncHandler(async (_req: Request, res: Response) => {
-  sendSuccess(res, { message: 'Logged out successfully' });
+  sendSuccess(res, { message: "Logged out successfully" });
 });
 
 // ─── GET /api/auth/me ─────────────────────────────────────────────────────────
-/** Return the currently authenticated user's profile. */
 export const getMe = asyncHandler(async (req: Request, res: Response) => {
-  sendSuccess(res, { user: req.user });
+  const user = await User.findById(req.user!._id).select("-password -__v");
+  if (!user) return sendError(res, "User not found", 401);
+  await maybeBackfillOnboarding(user);
+  sendSuccess(res, { user: toPublicUser(user) });
 });

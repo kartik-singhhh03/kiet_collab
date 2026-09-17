@@ -1,5 +1,6 @@
 import "dotenv/config";
 import http from "http";
+import path from "path";
 import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -20,6 +21,7 @@ import eventRoutes from "./routes/events.js";
 import forumRoutes from "./routes/forum.js";
 import teamRoutes from "./routes/teams.js";
 import notificationRoutes from "./routes/notifications.js";
+import conversationRoutes from "./routes/conversations.js";
 
 // ─── Validate env before anything else ──────────────────────────────────────
 validateEnv();
@@ -27,7 +29,11 @@ validateEnv();
 const app = express();
 
 // ─── Security & logging ──────────────────────────────────────────────────────
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
 app.use(
   cors({
     origin: process.env.FRONTEND_URL ?? "*",
@@ -40,6 +46,7 @@ app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 // ─── Body parsers ────────────────────────────────────────────────────────────
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
+app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 
 // ─── Global rate limiter ─────────────────────────────────────────────────────
 app.use("/api", apiLimiter);
@@ -53,6 +60,7 @@ app.use("/api/events", eventRoutes);
 app.use("/api/forum", forumRoutes);
 app.use("/api/teams", teamRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/conversations", conversationRoutes);
 
 // ─── Health check ────────────────────────────────────────────────────────────
 app.get("/health", (_req: Request, res: Response) => {
@@ -79,7 +87,7 @@ const httpServer = http.createServer(app);
 attachSocketIO(httpServer);
 
 // ─── Bootstrap ───────────────────────────────────────────────────────────────
-const PORT = parseInt(process.env.PORT ?? "5000", 10);
+const PORT = parseInt(process.env.PORT ?? "3000", 10);
 
 (async () => {
   await connectDB();

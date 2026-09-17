@@ -14,6 +14,7 @@ import {
   Award,
   BarChart2,
   PieChart,
+  type LucideIcon,
 } from "lucide-react";
 
 /* ─── Brand ─────────────────────────────────────────── */
@@ -270,7 +271,7 @@ interface StatCardProps {
   value: number;
   delta: number;
   unit?: string;
-  icon: React.ComponentType<{ size?: number }>;
+  icon: LucideIcon;
   delay?: number;
 }
 function StatCard({
@@ -405,7 +406,7 @@ function SectionHead({
   sub,
   right,
 }: {
-  icon: React.ComponentType<{ size?: number; color?: string }>;
+  icon: LucideIcon;
   title: string;
   sub?: string;
   right?: React.ReactNode;
@@ -617,7 +618,6 @@ function DonutChart() {
         {/* Segments */}
         {GENDER.map((seg) => {
           const dash = (seg.pct / 100) * circ;
-          const gap2 = circ - dash;
           const thisOffset = -circ * 0.25 + (offset * circ) / 100;
           offset += seg.pct;
           return (
@@ -1217,7 +1217,7 @@ function InfoPill({
   label,
   value,
 }: {
-  icon: React.ComponentType<{ size?: number }>;
+  icon: LucideIcon;
   label: string;
   value: string;
 }) {

@@ -8,24 +8,28 @@ const seeds = [
     skills: ['react', 'node', 'typescript'], interests: ['web dev', 'hackathons'],
     role: 'student' as const, availability_status: 'available' as const,
     branch: 'CSE', passout_year: new Date().getFullYear() + 2, gender: 'male' as const,
+    onboardingCompleted: true, bio: 'CSE student who enjoys hackathons.',
   },
   {
     name: 'Priya Sharma', email: 'priya@kiet.edu', password: 'password123',
     skills: ['ui', 'mongodb', 'figma'],      interests: ['design', 'ML'],
     role: 'student' as const, availability_status: 'busy' as const,
     branch: 'CSE(AIML)', passout_year: new Date().getFullYear() + 3, gender: 'female' as const,
+    onboardingCompleted: true, bio: 'Designer-developer focused on ML products.',
   },
   {
     name: 'Judge User',   email: 'judge@kiet.edu', password: 'password123',
     skills: ['evaluation', 'mentoring'],     interests: ['startups'],
     role: 'judge' as const,   availability_status: 'available' as const,
     branch: 'Other', passout_year: new Date().getFullYear(), gender: 'prefer_not_to_say' as const,
+    onboardingCompleted: true,
   },
   {
     name: 'Admin User',   email: 'admin@kiet.edu', password: 'password123',
     skills: ['admin'],                       interests: [],
     role: 'admin' as const,   availability_status: 'available' as const,
     branch: 'Other', passout_year: new Date().getFullYear(), gender: 'prefer_not_to_say' as const,
+    onboardingCompleted: true,
   },
 ];
 

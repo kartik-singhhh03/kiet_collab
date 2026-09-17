@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
-import { io, Socket } from "socket.io-client";
+import { useEffect, useRef, useState, useCallback } from "react";
+import type { Socket } from "socket.io-client";
 import {
   Bell,
   X,
@@ -10,6 +10,7 @@ import {
   Award,
   UserPlus,
 } from "lucide-react";
+import { getSharedSocket } from "../lib/socket";
 
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:3000";
 
@@ -22,12 +23,17 @@ interface Notification {
     | "invite_rejected"
     | "announcement"
     | "new_message"
-    | "badge_earned";
+    | "badge_earned"
+    | "question_answered"
+    | "answer_accepted"
+    | "question_upvoted"
+    | "answer_upvoted";
   message: string;
   is_read: boolean;
   related_invite?: string;
   related_team?: string;
   related_event?: string;
+  related_question?: string;
   createdAt: string;
   sender?: { _id: string; name: string; avatar?: string };
 }
@@ -55,6 +61,10 @@ function typeIcon(type: Notification["type"]) {
   if (type === "announcement") return <Megaphone {...s} color="#f59e0b" />;
   if (type === "new_message") return <MessageCircle {...s} color="#38bdf8" />;
   if (type === "badge_earned") return <Award {...s} color="#a855f7" />;
+  if (type === "question_answered") return <MessageCircle {...s} color="#0ea5e9" />;
+  if (type === "answer_accepted") return <Award {...s} color="#059669" />;
+  if (type === "question_upvoted" || type === "answer_upvoted")
+    return <Check {...s} color="#38bdf8" />;
   return null;
 }
 
@@ -69,7 +79,7 @@ export default function NotificationBell({ userId }: NotificationBellProps) {
   );
   const dropdownRef = useRef<HTMLDivElement>(null);
   const socketRef = useRef<Socket | null>(null);
-  const token = localStorage.getItem("accessToken");
+  const token = localStorage.getItem("kiet_token");
 
   /* ── Fetch helpers ── */
   const authHeader = useCallback(
@@ -118,21 +128,24 @@ export default function NotificationBell({ userId }: NotificationBellProps) {
   useEffect(() => {
     if (!token || !userId) return;
 
-    const socket = io(API, {
-      auth: { token },
-      transports: ["websocket"],
-    });
+    const socket = getSharedSocket();
+    if (!socket) return;
     socketRef.current = socket;
 
-    socket.on("newNotification", (notif: Notification) => {
-      setNotifications((prev) => [notif, ...prev]);
+    const onNotif = (notif: Notification) => {
+      setNotifications((prev) => {
+        if (prev.some((n) => n._id === notif._id)) return prev;
+        return [notif, ...prev];
+      });
       setUnread((u) => u + 1);
-    });
+    };
+    socket.on("newNotification", onNotif);
 
     fetchUnreadCount();
 
     return () => {
-      socket.disconnect();
+      socket.off("newNotification", onNotif);
+      // keep shared socket alive
     };
   }, [userId, token, fetchUnreadCount]);
 
@@ -186,15 +199,25 @@ export default function NotificationBell({ userId }: NotificationBellProps) {
       if (!notif.related_invite) return;
       setInviteLoading((p) => ({ ...p, [notif._id]: true }));
       try {
-        await fetch(`${API}/api/invites/${notif.related_invite}/${action}`, {
-          method: "PATCH",
-          headers: authHeader(),
-        });
+        const res = await fetch(
+          `${API}/api/invites/${notif.related_invite}/${action}`,
+          {
+            method: "PATCH",
+            headers: authHeader(),
+          },
+        );
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          alert(
+            (data as { message?: string }).message ||
+              `Failed to ${action} invite`,
+          );
+          return;
+        }
         await markRead(notif._id);
-        // Remove the invite notification from list (already handled)
         setNotifications((prev) => prev.filter((n) => n._id !== notif._id));
       } catch {
-        /* silent */
+        alert(`Failed to ${action} invite`);
       }
       setInviteLoading((p) => ({ ...p, [notif._id]: false }));
     },

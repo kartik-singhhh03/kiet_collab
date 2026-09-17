@@ -1,22 +1,19 @@
-import { useState, useEffect, Component, ReactNode } from "react";
+import { useState, Component, ReactNode } from "react";
 import LandingPage from "./pages/LandingPage";
-import { LoginPage, SignupPage, UserObj } from "./pages/AuthPages";
+import { LoginPage, SignupPage } from "./pages/AuthPages";
 import StudentDashboard from "./pages/StudentDashboard";
+import OnboardingPage from "./pages/OnboardingPage";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import type { AuthUser } from "./lib/authUser";
 import "./landing.css";
 
-const TOKEN_KEY = "kiet_token";
-
 type Page = "landing" | "login" | "signup";
-type User = UserObj;
 
-/* ═══════════════════════════════════════════════════
-   ERROR BOUNDARY — prevents white screen on page crash
-═══════════════════════════════════════════════════ */
 class ErrorBoundary extends Component<
   { children: ReactNode },
   { error: Error | null }
 > {
-  state = { error: null };
+  state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -47,7 +44,7 @@ class ErrorBoundary extends Component<
               textAlign: "center",
             }}
           >
-            {(this.state.error as Error).message}
+            {this.state.error.message}
           </p>
           <button
             onClick={() => this.setState({ error: null })}
@@ -70,43 +67,39 @@ class ErrorBoundary extends Component<
   }
 }
 
-/* ═══════════════════════════════════════════════════
-   ROOT APP — clean, minimal routing via state
-═══════════════════════════════════════════════════ */
-export default function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+function AuthenticatedApp({ user }: { user: AuthUser }) {
+  const { logout, setUser, needsOnboarding } = useAuth();
+
+  if (needsOnboarding) {
+    return (
+      <OnboardingPage
+        user={user}
+        onComplete={setUser}
+        onLogout={() => {
+          void logout();
+        }}
+      />
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      <StudentDashboard
+        user={user}
+        onLogout={() => {
+          void logout();
+        }}
+        onUserUpdate={setUser}
+      />
+    </ErrorBoundary>
+  );
+}
+
+function AppShell() {
+  const { user, loading } = useAuth();
   const [page, setPage] = useState<Page>("landing");
 
-  /* Restore session */
-  useEffect(() => {
-    const token = localStorage.getItem(TOKEN_KEY);
-    const userData = localStorage.getItem("user");
-    if (token && userData) {
-      try {
-        setUser(JSON.parse(userData));
-      } catch {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem("user");
-      }
-    }
-    setIsLoading(false);
-  }, []);
-
-  const handleAuthSuccess = (u: User) => {
-    setUser(u);
-    setPage("landing");
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem("user");
-    setUser(null);
-    setPage("landing");
-  };
-
-  /* Loading screen */
-  if (isLoading) {
+  if (loading) {
     return (
       <div
         style={{
@@ -139,27 +132,14 @@ export default function App() {
     );
   }
 
-  /* ── Authenticated ── */
   if (user) {
-    return (
-      <ErrorBoundary>
-        <StudentDashboard
-          user={{
-            ...user,
-            branch: (user as UserObj & { branch?: string }).branch,
-            year: (user as UserObj & { year?: number }).year,
-          }}
-          onLogout={handleLogout}
-        />
-      </ErrorBoundary>
-    );
+    return <AuthenticatedApp user={user} />;
   }
 
-  /* ── Auth pages ── */
   if (page === "login") {
     return (
       <LoginPage
-        onSuccess={handleAuthSuccess}
+        onSuccess={() => setPage("landing")}
         onGoSignup={() => setPage("signup")}
         onGoLanding={() => setPage("landing")}
       />
@@ -169,19 +149,26 @@ export default function App() {
   if (page === "signup") {
     return (
       <SignupPage
-        onSuccess={handleAuthSuccess}
+        onSuccess={() => setPage("landing")}
         onGoLogin={() => setPage("login")}
         onGoLanding={() => setPage("landing")}
       />
     );
   }
 
-  /* ── Landing (default) ── */
   return (
     <LandingPage
       setShowAuth={(show) => {
         if (show) setPage("login");
       }}
     />
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppShell />
+    </AuthProvider>
   );
 }

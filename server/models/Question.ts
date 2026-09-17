@@ -35,7 +35,7 @@ const QuestionSchema = new Schema<IQuestion>(
   {
     title:    { type: String, required: true, trim: true, maxlength: 300 },
     body:     { type: String, required: true, maxlength: 10000 },
-    tags:     { type: [String], default: [], index: true },
+    tags:     { type: [String], default: [] },
     authorId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     answers:  [AnswerSchema],
     upvotes:  [{ type: Schema.Types.ObjectId, ref: 'User' }],
@@ -45,6 +45,9 @@ const QuestionSchema = new Schema<IQuestion>(
   { timestamps: true }
 );
 
-QuestionSchema.index({ title: 'text', body: 'text', tags: 1 });
+QuestionSchema.index({ title: "text", body: "text" });
+QuestionSchema.index({ tags: 1, createdAt: -1 });
+QuestionSchema.index({ isClosed: 1, createdAt: -1 });
+QuestionSchema.index({ createdAt: -1 });
 
-export default mongoose.model<IQuestion>('Question', QuestionSchema);
+export default mongoose.model<IQuestion>("Question", QuestionSchema);

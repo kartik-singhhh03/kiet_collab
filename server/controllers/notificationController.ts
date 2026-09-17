@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import Notification, { NotificationType } from "../models/Notification.js";
+import User from "../models/User.js";
 import { sendSuccess, sendError } from "../utils/response.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getIO } from "../sockets/socketHandler.js";
@@ -18,6 +19,7 @@ export async function createAndEmit(opts: {
   related_invite?: string | null;
   related_team?: string | null;
   related_event?: string | null;
+  related_question?: string | null;
 }) {
   const notification = await Notification.create({
     recipient: opts.recipient,
@@ -27,6 +29,7 @@ export async function createAndEmit(opts: {
     related_invite: opts.related_invite ?? null,
     related_team: opts.related_team ?? null,
     related_event: opts.related_event ?? null,
+    related_question: opts.related_question ?? null,
   });
 
   // Populate sender for the real-time payload
@@ -54,9 +57,9 @@ export const listNotifications = asyncHandler(
     const limit = Math.min(50, parseInt(String(req.query.limit ?? "30")));
     const unreadFirst = req.query.unreadFirst !== "false";
 
-    const sort = unreadFirst
-      ? { is_read: 1 as const, createdAt: -1 as const }
-      : { createdAt: -1 as const };
+    const sort: Record<string, 1 | -1> = unreadFirst
+      ? { is_read: 1, createdAt: -1 }
+      : { createdAt: -1 };
 
     const [notifications, total] = await Promise.all([
       Notification.find({ recipient: userId })
@@ -126,48 +129,64 @@ export const broadcastAnnouncement = asyncHandler(
     }
 
     const { message, recipientIds } = req.body ?? {};
-    if (!message) return sendError(res, "message is required");
+    if (!message?.trim()) return sendError(res, "message is required");
 
     const io = getIO();
-
-    // If no recipientIds supplied, broadcast to everyone connected
-    if (
-      !recipientIds ||
-      !Array.isArray(recipientIds) ||
-      recipientIds.length === 0
-    ) {
-      // Store a single "global" notification template — emit in real-time only
-      io?.emit("newNotification", {
-        _id: new mongoose.Types.ObjectId(),
-        recipient: null,
-        sender: req.user!._id,
-        type: "announcement",
-        message,
-        is_read: false,
-        createdAt: new Date(),
-      });
-      return sendSuccess(res, { data: { message: "Broadcast sent" } }, 200);
-    }
+    const text = String(message).trim().slice(0, 500);
 
     // Targeted announcement
-    const notifications = await Notification.insertMany(
-      recipientIds.map((rid: string) => ({
-        recipient: rid,
-        sender: req.user!._id,
-        type: "announcement",
-        message,
-      })),
-    );
+    if (Array.isArray(recipientIds) && recipientIds.length > 0) {
+      const notifications = await Notification.insertMany(
+        recipientIds.map((rid: string) => ({
+          recipient: rid,
+          sender: req.user!._id,
+          type: "announcement" as const,
+          message: text,
+        })),
+      );
 
-    if (io) {
-      for (const n of notifications) {
-        io.to(`user:${String(n.recipient)}`).emit(
-          "newNotification",
-          n.toObject(),
-        );
+      if (io) {
+        for (const n of notifications) {
+          io.to(`user:${String(n.recipient)}`).emit(
+            "newNotification",
+            n.toObject(),
+          );
+        }
+      }
+
+      return sendSuccess(res, { data: { count: notifications.length } }, 201);
+    }
+
+    // Global: persist one notification per student (auditable)
+    const students = await User.find({ role: "student" }).select("_id").lean();
+    if (!students.length) {
+      return sendSuccess(res, { data: { count: 0, message: "No recipients" } });
+    }
+
+    const docs = students.map((s: { _id: mongoose.Types.ObjectId }) => ({
+      recipient: s._id,
+      sender: req.user!._id,
+      type: "announcement" as const,
+      message: text,
+    }));
+
+    // Batch insert in chunks to avoid huge payloads
+    const CHUNK = 200;
+    let total = 0;
+    for (let i = 0; i < docs.length; i += CHUNK) {
+      const slice = docs.slice(i, i + CHUNK);
+      const created = await Notification.insertMany(slice);
+      total += created.length;
+      if (io) {
+        for (const n of created) {
+          io.to(`user:${String(n.recipient)}`).emit(
+            "newNotification",
+            n.toObject(),
+          );
+        }
       }
     }
 
-    sendSuccess(res, { data: { count: notifications.length } }, 201);
+    sendSuccess(res, { data: { count: total } }, 201);
   },
 );

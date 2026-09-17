@@ -14,9 +14,11 @@ import {
   Save,
   Loader2,
 } from "lucide-react";
+import { API_BASE, apiFetch, apiErrorMessage, resolveAssetUrl } from "../lib/api";
+import { normalizeUser, type AuthUser, type AvailabilityStatus } from "../lib/authUser";
 
-const API = (import.meta as any).env?.VITE_API_URL || "http://localhost:3000";
 const TOKEN_KEY = "kiet_token";
+const API = API_BASE;
 
 /* ═══════════════════════════════════════════════════
    BRAND (mirrors StudentDashboard.tsx)
@@ -80,31 +82,18 @@ function StyleInject() {
 /* ═══════════════════════════════════════════════════
    TYPES
 ═══════════════════════════════════════════════════ */
-export interface ProfileUser {
-  id: string;
-  name: string;
-  email: string;
-  branch?: string;
-  passout_year?: number;
-  academicYear?: number; // virtual from backend, read-only
-  avatar?: string;
-  bio?: string;
-  skills?: string[];
-  interests?: string[];
-  availability_status?: string;
-  github_url?: string;
-  linkedin_url?: string;
-  website_url?: string;
-}
+export type ProfileUser = AuthUser;
 
 interface ProfileData {
+  name: string;
   bio: string;
   skills: string[];
   interests: string[];
   github: string;
   linkedin: string;
   website: string;
-  available: boolean;
+  availability: AvailabilityStatus;
+  department: string;
 }
 
 /* ═══════════════════════════════════════════════════
@@ -488,100 +477,64 @@ function TagInput({
 }
 
 /* ═══════════════════════════════════════════════════
-   AVAILABILITY TOGGLE
+   AVAILABILITY SELECTOR
 ═══════════════════════════════════════════════════ */
-function AvailabilityToggle({
+const AVAILABILITY_OPTIONS: {
+  value: AvailabilityStatus;
+  label: string;
+  hint: string;
+}[] = [
+  { value: "available", label: "Available", hint: "Open to teams" },
+  { value: "busy", label: "Busy", hint: "Limited bandwidth" },
+  { value: "away", label: "Away", hint: "Not looking right now" },
+];
+
+function AvailabilityPicker({
   value,
   onChange,
 }: {
-  value: boolean;
-  onChange: (v: boolean) => void;
+  value: AvailabilityStatus;
+  onChange: (v: AvailabilityStatus) => void;
 }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "1rem",
-        flexWrap: "wrap",
-      }}
-    >
-      {/* Toggle */}
-      <button
-        onClick={() => onChange(!value)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.5rem",
-          background: "none",
-          border: "none",
-          cursor: "pointer",
-          padding: 0,
-        }}
-      >
-        <div
-          style={{
-            width: 46,
-            height: 26,
-            borderRadius: "999px",
-            background: value ? B.dark : "rgba(40,41,44,0.15)",
-            position: "relative",
-            transition: "background 0.25s",
-            boxShadow: value ? "0 2px 8px rgba(40,41,44,0.25)" : "none",
-          }}
-        >
-          <div
-            className="pp-toggle-knob"
+    <div style={{ display: "flex", gap: "0.55rem", flexWrap: "wrap" }}>
+      {AVAILABILITY_OPTIONS.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onChange(opt.value)}
             style={{
-              position: "absolute",
-              top: 3,
-              left: 3,
-              width: 20,
-              height: 20,
-              borderRadius: "50%",
-              background: "#fff",
-              boxShadow: "0 1px 4px rgba(40,41,44,0.2)",
-              transform: value ? "translateX(20px)" : "translateX(0)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              gap: 2,
+              padding: "0.55rem 0.9rem",
+              borderRadius: "0.85rem",
+              border: `1.5px solid ${active ? B.dark : B.border}`,
+              background: active ? B.dark : "rgba(40,41,44,0.02)",
+              color: active ? "#fff" : B.dark,
+              cursor: "pointer",
+              fontFamily: FONT,
+              minWidth: 120,
             }}
-          />
-        </div>
-      </button>
-
-      {/* Label */}
-      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "0.4rem",
-            padding: "0.3rem 0.85rem",
-            borderRadius: "999px",
-            background: value ? "rgba(56,161,105,0.09)" : "rgba(40,41,44,0.07)",
-            fontSize: "0.78rem",
-            fontWeight: 700,
-            fontFamily: FONT,
-            color: value ? B.green : B.muted,
-            transition: "all 0.25s",
-          }}
-        >
-          <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              background: value ? B.green : B.muted,
-              display: "inline-block",
-              ...(value ? { animation: "pulse 2s ease-in-out infinite" } : {}),
-            }}
-          />
-          {value ? "Looking for Team" : "In a Team"}
-        </span>
-        <span style={{ fontSize: "0.75rem", color: B.muted, fontFamily: FONT }}>
-          {value
-            ? "Visible to recruiters & teammates"
-            : "Not accepting teammate requests"}
-        </span>
-      </div>
+          >
+            <span style={{ fontSize: "0.8rem", fontWeight: 700 }}>
+              {opt.label}
+            </span>
+            <span
+              style={{
+                fontSize: "0.68rem",
+                opacity: active ? 0.8 : 1,
+                color: active ? "#fff" : B.muted,
+              }}
+            >
+              {opt.hint}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -598,9 +551,13 @@ function AvatarUpload({
   avatarUrl?: string;
   onFile: (f: File) => void;
 }) {
-  const [preview, setPreview] = useState(avatarUrl);
+  const [preview, setPreview] = useState(resolveAssetUrl(avatarUrl));
   const [hovered, setHovered] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPreview(resolveAssetUrl(avatarUrl));
+  }, [avatarUrl]);
 
   const initials = name
     .split(" ")
@@ -920,16 +877,24 @@ function SelectField({
 /* ═══════════════════════════════════════════════════
    PROFILE PAGE — MAIN EXPORT
 ═══════════════════════════════════════════════════ */
-export default function ProfilePage({ user }: { user: ProfileUser }) {
+export default function ProfilePage({
+  user,
+  onUserUpdate,
+}: {
+  user: ProfileUser;
+  onUserUpdate?: (user: AuthUser) => void;
+}) {
   /* ── Form state ── */
   const [data, setData] = useState<ProfileData>({
+    name: user.name ?? "",
     bio: user.bio ?? "",
     skills: user.skills ?? [],
     interests: user.interests ?? [],
     github: user.github_url ?? "",
     linkedin: user.linkedin_url ?? "",
     website: user.website_url ?? "",
-    available: (user.availability_status ?? "available") === "available",
+    availability: user.availability_status ?? "available",
+    department: user.department ?? user.branch ?? "",
   });
 
   const [branch, setBranch] = useState(user.branch ?? "CSE");
@@ -941,28 +906,41 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
   });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [_avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState(user.avatar ?? "");
   const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [loadingProfile, setLoadingProfile] = useState(true);
 
   /* ── Load full profile from API on mount ── */
   useEffect(() => {
     const token = localStorage.getItem(TOKEN_KEY) || "";
-    if (!token) return;
+    if (!token) {
+      setLoadingProfile(false);
+      setLoadError("You are not signed in.");
+      return;
+    }
+    setLoadingProfile(true);
     fetch(`${API}/api/users/me`, {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(apiErrorMessage(body, `HTTP ${r.status}`));
+        return body;
+      })
       .then((res) => {
-        const u = res.data;
-        if (!u) return;
+        const u = normalizeUser(res.data ?? res.user);
         setData({
+          name: u.name ?? "",
           bio: u.bio ?? "",
           skills: u.skills ?? [],
           interests: u.interests ?? [],
           github: u.github_url ?? "",
           linkedin: u.linkedin_url ?? "",
           website: u.website_url ?? "",
-          available: (u.availability_status ?? "available") === "available",
+          availability: u.availability_status ?? "available",
+          department: u.department ?? u.branch ?? "",
         });
         if (u.branch) setBranch(u.branch);
         if (u.passout_year) {
@@ -972,10 +950,15 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
             ay >= 1 && ay <= 4 ? `${yr}  \u2014  ${_ORD[ay]} Year` : String(yr),
           );
         }
+        setAvatarUrl(u.avatar ?? "");
+        onUserUpdate?.(u);
+        setLoadError("");
       })
       .catch(() =>
         setLoadError("Could not load profile — showing cached data."),
-      );
+      )
+      .finally(() => setLoadingProfile(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const set =
@@ -983,52 +966,65 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
     (v: ProfileData[K]) => {
       setData((p) => ({ ...p, [k]: v }));
       setSaved(false);
+      setSaveError("");
     };
 
+  const validate = () => {
+    if (!data.name.trim()) return "Name is required";
+    if (data.bio.length > 1000) return "Bio must be 1000 characters or fewer";
+    if (data.website.trim() && !/^https?:\/\//i.test(data.website.trim())) {
+      return "Website must start with http:// or https://";
+    }
+    if (avatarFile && avatarFile.size > 2 * 1024 * 1024) {
+      return "Avatar must be 2MB or smaller";
+    }
+    return "";
+  };
+
   const handleSave = async () => {
+    const validation = validate();
+    if (validation) {
+      setSaveError(validation);
+      return;
+    }
     setSaving(true);
     setSaved(false);
+    setSaveError("");
     try {
-      const token = localStorage.getItem(TOKEN_KEY) || "";
       const passoutYear = parseInt(passoutYearLabel.split(/\s+/)[0], 10);
+      let updated: AuthUser;
 
-      if (_avatarFile) {
-        // Multipart form data when avatar is being changed
+      if (avatarFile) {
         const form = new FormData();
+        form.append("name", data.name.trim());
         form.append("bio", data.bio);
         form.append("branch", branch);
+        form.append("department", data.department);
         form.append("passout_year", String(passoutYear));
-        form.append(
-          "availability_status",
-          data.available ? "available" : "away",
-        );
+        form.append("availability_status", data.availability);
         form.append("github_url", data.github);
         form.append("linkedin_url", data.linkedin);
         form.append("website_url", data.website);
         data.skills.forEach((s) => form.append("skills[]", s));
         data.interests.forEach((i) => form.append("interests[]", i));
-        form.append("avatar", _avatarFile);
+        form.append("avatar", avatarFile);
 
-        const res = await fetch(`${API}/api/users/me`, {
+        const res = await apiFetch<{ data?: unknown }>("/api/users/me", {
           method: "PUT",
-          headers: { Authorization: `Bearer ${token}` },
           body: form,
         });
-        if (!res.ok) throw new Error("Save failed");
+        updated = normalizeUser(res.data);
         setAvatarFile(null);
       } else {
-        // Plain JSON when no avatar change
-        const res = await fetch(`${API}/api/users/me`, {
+        const res = await apiFetch<{ data?: unknown }>("/api/users/me", {
           method: "PUT",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
           body: JSON.stringify({
+            name: data.name.trim(),
             bio: data.bio,
             branch,
+            department: data.department,
             passout_year: passoutYear,
-            availability_status: data.available ? "available" : "away",
+            availability_status: data.availability,
             github_url: data.github,
             linkedin_url: data.linkedin,
             website_url: data.website,
@@ -1036,19 +1032,40 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
             interests: data.interests,
           }),
         });
-        if (!res.ok) throw new Error("Save failed");
+        updated = normalizeUser(res.data);
       }
 
+      setAvatarUrl(updated.avatar ?? "");
+      onUserUpdate?.(updated);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
-      console.error("[ProfilePage] save error:", err);
-      // Show error state briefly
-      setTimeout(() => setSaving(false), 300);
+      setSaveError(
+        err instanceof Error ? err.message : "Could not save profile",
+      );
     } finally {
       setSaving(false);
     }
   };
+
+  if (loadingProfile) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          minHeight: 240,
+          color: B.muted,
+          fontFamily: FONT,
+          gap: 10,
+        }}
+      >
+        <Loader2 size={18} style={{ animation: "spin 0.8s linear infinite" }} />
+        Loading profile…
+      </div>
+    );
+  }
 
   return (
     <>
@@ -1129,11 +1146,12 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
           >
             {/* Avatar */}
             <AvatarUpload
-              name={user.name}
-              avatarUrl={user.avatar}
+              name={data.name || user.name}
+              avatarUrl={avatarUrl}
               onFile={(f) => {
                 setAvatarFile(f);
                 setSaved(false);
+                setSaveError("");
               }}
             />
 
@@ -1147,20 +1165,15 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
                 gap: "1.1rem",
               }}
             >
-              {/* Name (read-only display + editable below) */}
+              {/* Name */}
               <div>
-                <p
-                  style={{
-                    fontSize: "1.35rem",
-                    fontWeight: 900,
-                    color: B.dark,
-                    letterSpacing: "-0.04em",
-                    fontFamily: FONT,
-                    marginBottom: "0.15rem",
-                  }}
-                >
-                  {user.name}
-                </p>
+                <FormField label="Full name">
+                  <StyledInput
+                    value={data.name}
+                    onChange={set("name")}
+                    placeholder="Your full name"
+                  />
+                </FormField>
                 <p
                   style={{
                     fontSize: "0.82rem",
@@ -1169,6 +1182,7 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
                     display: "flex",
                     alignItems: "center",
                     gap: "0.3rem",
+                    marginTop: "0.55rem",
                   }}
                 >
                   <MapPin size={12} /> {user.email}
@@ -1231,7 +1245,15 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
                 </div>
               </div>
 
-              {/* Availability Toggle */}
+              <FormField label="Department">
+                <StyledInput
+                  value={data.department}
+                  onChange={set("department")}
+                  placeholder="e.g. Computer Science"
+                />
+              </FormField>
+
+              {/* Availability */}
               <div>
                 <p
                   style={{
@@ -1244,11 +1266,11 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
                     marginBottom: "0.6rem",
                   }}
                 >
-                  Status
+                  Availability
                 </p>
-                <AvailabilityToggle
-                  value={data.available}
-                  onChange={set("available")}
+                <AvailabilityPicker
+                  value={data.availability}
+                  onChange={set("availability")}
                 />
               </div>
             </div>
@@ -1277,7 +1299,7 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
                   fontFamily: FONT,
                 }}
               >
-                {data.bio.length}/320
+                {data.bio.length}/1000
               </span>
             </div>
           </FormField>
@@ -1355,6 +1377,22 @@ export default function ProfilePage({ user }: { user: ProfileUser }) {
             </FormField>
           </div>
         </Section>
+
+        {saveError && (
+          <div
+            style={{
+              background: "rgba(229,62,62,0.06)",
+              border: "1px solid rgba(229,62,62,0.2)",
+              borderRadius: "0.75rem",
+              padding: "0.75rem 1rem",
+              fontSize: "0.8rem",
+              color: B.err,
+              fontFamily: FONT,
+            }}
+          >
+            {saveError}
+          </div>
+        )}
 
         {/* ══════════════════════════════════
             SAVE BAR (sticky bottom)

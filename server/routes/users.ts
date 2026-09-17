@@ -4,6 +4,7 @@ import {
   searchUsers,
   getMe,
   updateMe,
+  completeOnboarding,
   getUserById,
   deleteUser,
 } from '../controllers/userController.js';
@@ -25,6 +26,7 @@ router.get('/search',   searchUsers);
 // ── Own profile — /me must come BEFORE /:id ──────────────────────────────────
 router.get ('/me',      getMe);
 router.put ('/me',      uploadAvatar.single('avatar'), updateMe);
+router.post('/me/onboarding', uploadAvatar.single('avatar'), completeOnboarding);
 
 // ── Public user profile by ID ─────────────────────────────────────────────────
 router.get('/:id',      getUserById);

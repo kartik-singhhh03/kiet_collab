@@ -2,11 +2,13 @@ import React, { useState, useEffect, Component, ReactNode } from "react";
 import ProfilePage from "./ProfilePage";
 import TeammatesPage from "./TeammatesPage";
 import TeamsPage from "./TeamsPage";
+import DirectChatPage from "./DirectChatPage";
 import HackathonsPage from "./HackathonsPage";
 import QAForumPage from "./QAForumPage";
 import LeaderboardPage from "./LeaderboardPage";
 import AdminAnalyticsDashboard from "./AdminAnalyticsDashboard";
 import NotificationBell from "../components/NotificationBell";
+import { resolveAssetUrl } from "../lib/api";
 import {
   LayoutDashboard,
   User,
@@ -26,7 +28,6 @@ import {
   ArrowUpRight,
   Clock,
   CheckCircle2,
-  Bell,
   Menu,
   X,
   TrendingUp,
@@ -123,15 +124,27 @@ export interface DashboardUser {
   id: string;
   name: string;
   email: string;
-  role: "student" | "faculty" | "admin";
+  role: "student" | "faculty" | "judge" | "admin";
   branch?: string;
   year?: number;
+  academicYear?: number;
   avatar?: string;
+  department?: string;
+  passout_year?: number;
+  bio?: string;
+  skills?: string[];
+  interests?: string[];
+  availability_status?: "available" | "busy" | "away";
+  github_url?: string;
+  linkedin_url?: string;
+  website_url?: string;
+  onboardingCompleted?: boolean;
 }
 
 interface StudentDashboardProps {
   user: DashboardUser;
   onLogout: () => void;
+  onUserUpdate?: (user: DashboardUser) => void;
 }
 
 /* ═══════════════════════════════════════════════════
@@ -142,6 +155,7 @@ const NAV = [
   { id: "profile", label: "Profile", icon: User },
   { id: "teammates", label: "Teammates", icon: Users },
   { id: "teams", label: "Teams", icon: UsersRound },
+  { id: "messages", label: "Messages", icon: MessageSquare },
   { id: "hackathons", label: "Hackathons", icon: Trophy },
   { id: "qa", label: "Q&A", icon: MessageSquare },
   { id: "leaderboard", label: "Leaderboard", icon: BarChart3 },
@@ -233,13 +247,37 @@ function StyleInject() {
    SMALL REUSABLE PIECES
 ═══════════════════════════════════════════════════ */
 
-function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+function Avatar({
+  name,
+  size = 36,
+  src,
+}: {
+  name: string;
+  size?: number;
+  src?: string;
+}) {
   const initials = name
     .split(" ")
     .map((w) => w[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          objectFit: "cover",
+          flexShrink: 0,
+          background: B.dark,
+        }}
+      />
+    );
+  }
   return (
     <div
       style={{
@@ -436,8 +474,14 @@ function Sidebar({ active, onNav, user, onLogout, open }: SidebarProps) {
           Navigation
         </p>
         {NAV.filter(({ id }) => {
-          // Hide analytics nav item from regular students
-          if (id === "analytics" && user.role === "student") return false;
+          // Analytics is admin/faculty only (enforced in UI; backend uses roleGuard)
+          if (id === "analytics") {
+            return user.role === "admin" || user.role === "faculty";
+          }
+          // Judge-focused surface: keep core pages, hide teammate matching extras later if needed
+          if (user.role === "judge" && (id === "teammates" || id === "teams")) {
+            return false;
+          }
           return true;
         }).map(({ id, label, icon: Icon }) => {
           const isActive = active === id;
@@ -488,7 +532,11 @@ function Sidebar({ active, onNav, user, onLogout, open }: SidebarProps) {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
-          <Avatar name={user.name} size={34} />
+          <Avatar
+            name={user.name}
+            size={34}
+            src={resolveAssetUrl(user.avatar)}
+          />
           <div style={{ flex: 1, overflow: "hidden" }}>
             <p
               style={{
@@ -513,7 +561,7 @@ function Sidebar({ active, onNav, user, onLogout, open }: SidebarProps) {
                 textOverflow: "ellipsis",
               }}
             >
-              {user.email}
+              {user.role} · {user.email}
             </p>
           </div>
         </div>
@@ -1487,10 +1535,12 @@ function TopBar({ onToggleSidebar, user }: TopBarProps) {
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-        <NotificationBell
-          userId={String((user as any)._id ?? (user as any).id ?? "")}
+        <NotificationBell userId={String(user.id)} />
+        <Avatar
+          name={user.name}
+          size={34}
+          src={resolveAssetUrl(user.avatar)}
         />
-        <Avatar name={user.name} size={34} />
       </div>
     </div>
   );
@@ -1502,21 +1552,47 @@ function TopBar({ onToggleSidebar, user }: TopBarProps) {
 export default function StudentDashboard({
   user,
   onLogout,
+  onUserUpdate,
 }: StudentDashboardProps) {
   const [activeNav, setActiveNav] = useState<NavId>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [dmUserId, setDmUserId] = useState<string | undefined>();
 
   // Close sidebar on nav (mobile)
   const handleNav = (id: NavId) => {
+    if (id === "analytics" && user.role !== "admin" && user.role !== "faculty") {
+      return;
+    }
+    if (id !== "messages") setDmUserId(undefined);
     setActiveNav(id);
+    setSidebarOpen(false);
+  };
+
+  const openDirectMessage = (peerUserId?: string) => {
+    if (!peerUserId) {
+      setDmUserId(undefined);
+      setActiveNav("messages");
+      setSidebarOpen(false);
+      return;
+    }
+    setDmUserId(peerUserId);
+    setActiveNav("messages");
     setSidebarOpen(false);
   };
 
   const VIEW_MAP: Record<NavId, React.ReactNode> = {
     dashboard: <DashboardContent user={user} onNav={handleNav} />,
-    profile: <ProfilePage user={user} />,
-    teammates: <TeammatesPage user={user} />,
+    profile: <ProfilePage user={user} onUserUpdate={onUserUpdate} />,
+    teammates: (
+      <TeammatesPage user={user} onOpenMessages={openDirectMessage} />
+    ),
     teams: <TeamsPage />,
+    messages: (
+      <DirectChatPage
+        key={dmUserId || "inbox"}
+        initialUserId={dmUserId}
+      />
+    ),
     hackathons: <HackathonsPage />,
     qa: <QAForumPage />,
     leaderboard: <LeaderboardPage />,
