@@ -1870,12 +1870,13 @@ export default function TeamsPage() {
     );
   }
 
-  const members = team.members;
-  const slotsLeft = team.max_team_size - members.length;
+  const members = team!.members;
+  const slotsLeft = team!.max_team_size - members.length;
   const isLeader =
-    (typeof team.created_by === "object"
-      ? team.created_by._id
-      : team.created_by) === currentUserId;
+    (typeof team!.created_by === "object"
+      ? team!.created_by._id
+      : team!.created_by) === currentUserId;
+  const eventLabel = teamEventLabel(team!);
 
   return (
     <>
@@ -1887,6 +1888,50 @@ export default function TeamsPage() {
         />
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+        {/* Demo hint */}
+        <div
+          style={{
+            background: B.dark,
+            color: "#fff",
+            borderRadius: "1rem",
+            padding: "1rem 1.25rem",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+          }}
+        >
+          <div>
+            <p style={{ fontFamily: FONT, fontWeight: 800, fontSize: "0.9rem", margin: 0 }}>
+              {team!.team_name} · {eventLabel}
+            </p>
+            <p style={{ fontFamily: FONT, fontSize: "0.75rem", opacity: 0.7, margin: "4px 0 0" }}>
+              Switch to the Chat tab below to see persisted team messages.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab("chat")}
+            style={{
+              padding: "0.55rem 1.1rem",
+              borderRadius: 999,
+              border: "none",
+              background: "#fff",
+              color: B.dark,
+              fontFamily: FONT,
+              fontWeight: 800,
+              fontSize: "0.8rem",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <MessageSquare size={14} /> Open Team Chat
+          </button>
+        </div>
+
         {/* ── Page breadcrumb + team switcher ── */}
         <div
           className="td-fadein"
@@ -1900,7 +1945,7 @@ export default function TeamsPage() {
           <span
             style={{ fontSize: "0.8rem", color: B.muted, fontFamily: FONT }}
           >
-            Teams
+            My Teams
           </span>
           <ChevronRight size={13} style={{ color: B.muted }} />
           {/* Team name — clickable dropdown if multiple teams */}

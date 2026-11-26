@@ -1112,7 +1112,7 @@ export default function HackathonsPage() {
         }}
       >
         <div>
-          <h1 style={pageTitle}>Hackathons & Events</h1>
+          <h1 style={pageTitle}>Events</h1>
           <p style={{ margin: "0.25rem 0 0", color: B.muted, fontSize: 13, fontFamily: FONT }}>
             Browse published events, register before the deadline, or manage your own.
           </p>

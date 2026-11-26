@@ -152,12 +152,12 @@ interface StudentDashboardProps {
 ═══════════════════════════════════════════════════ */
 const NAV = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "profile", label: "Profile", icon: User },
+  { id: "hackathons", label: "Events", icon: Trophy },
+  { id: "teams", label: "My Teams", icon: UsersRound },
   { id: "teammates", label: "Teammates", icon: Users },
-  { id: "teams", label: "Teams", icon: UsersRound },
   { id: "messages", label: "Messages", icon: MessageSquare },
-  { id: "hackathons", label: "Hackathons", icon: Trophy },
   { id: "qa", label: "Q&A", icon: MessageSquare },
+  { id: "profile", label: "Profile", icon: User },
   { id: "leaderboard", label: "Leaderboard", icon: BarChart3 },
   { id: "analytics", label: "Analytics", icon: BarChart2 },
 ] as const;
@@ -934,9 +934,11 @@ function ActivityItem({
 ═══════════════════════════════════════════════════ */
 function TeamStatusCard({
   hasTeam,
+  teamName,
   onNav,
 }: {
   hasTeam: boolean;
+  teamName?: string | null;
   onNav: (id: NavId) => void;
 }) {
   return (
@@ -990,12 +992,12 @@ function TeamStatusCard({
                 fontFamily: FONT,
               }}
             >
-              InnovateBots
+              {teamName || "Your team"}
             </p>
             <p
               style={{ fontSize: "0.73rem", color: B.muted, fontFamily: FONT }}
             >
-              4 members · SIH 2025
+              Open My Teams → Chat to collaborate
             </p>
           </>
         ) : (
@@ -1013,18 +1015,18 @@ function TeamStatusCard({
             <p
               style={{ fontSize: "0.73rem", color: B.muted, fontFamily: FONT }}
             >
-              Create or join a team to compete
+              Go to Events, register, then create or join a team
             </p>
           </>
         )}
       </div>
       {hasTeam ? (
-        <Badge bg="rgba(56,161,105,0.09)" color={B.green}>
-          <CheckCircle2 size={11} /> Active
-        </Badge>
+        <PillBtn onClick={() => onNav("teams")}>
+          Open team <ChevronRight size={13} />
+        </PillBtn>
       ) : (
-        <PillBtn onClick={() => onNav("teammates")}>
-          Find Team <ChevronRight size={13} />
+        <PillBtn onClick={() => onNav("hackathons")}>
+          Browse Events <ChevronRight size={13} />
         </PillBtn>
       )}
     </div>
@@ -1043,9 +1045,127 @@ function DashboardContent({
 }) {
   const points = 1240;
   const rank = 38;
+  const [liveEvents, setLiveEvents] = useState<
+    { id: string; title: string; startDate: string; isRegistered: boolean; registrationCount: number }[]
+  >([]);
+  const [myTeamName, setMyTeamName] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const { fetchEvents } = await import("../lib/events");
+        const { fetchMyTeams } = await import("../lib/teams");
+        const [ev, teams] = await Promise.all([
+          fetchEvents({ limit: 5 }),
+          fetchMyTeams().catch(() => [] as { team_name?: string }[]),
+        ]);
+        if (!alive) return;
+        setLiveEvents(
+          (ev.data ?? []).map((e) => ({
+            id: e.id,
+            title: e.title,
+            startDate: e.startDate,
+            isRegistered: e.isRegistered,
+            registrationCount: e.registrationCount,
+          })),
+        );
+        const first = Array.isArray(teams) ? teams[0] : null;
+        setMyTeamName(first?.team_name ?? null);
+      } catch {
+        /* keep empty — still show CTA */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
+      {/* ── Demo / find Events strip ── */}
+      <div
+        className="sd-fadein"
+        style={{
+          background: "linear-gradient(135deg,#1e3a5f 0%,#28292C 70%)",
+          borderRadius: "1.25rem",
+          padding: "1.25rem 1.5rem",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "1rem",
+          color: "#fff",
+          boxShadow: "0 8px 28px rgba(40,41,44,0.22)",
+        }}
+      >
+        <div>
+          <p
+            style={{
+              fontSize: "0.7rem",
+              fontWeight: 800,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              opacity: 0.7,
+              fontFamily: FONT,
+              marginBottom: 6,
+            }}
+          >
+            Live platform demo
+          </p>
+          <p style={{ fontSize: "1.05rem", fontWeight: 900, fontFamily: FONT, letterSpacing: "-0.03em", margin: 0 }}>
+            {liveEvents[0]?.title ?? "Campus Events & Teams"}
+          </p>
+          <p style={{ fontSize: "0.8rem", opacity: 0.75, fontFamily: FONT, marginTop: 4 }}>
+            {myTeamName
+              ? `Your team: ${myTeamName} · open My Teams → Chat`
+              : "Browse Events → register → form a team → chat"}
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => onNav("hackathons")}
+            style={{
+              padding: "0.7rem 1.25rem",
+              borderRadius: 999,
+              border: "none",
+              background: "#fff",
+              color: B.dark,
+              fontFamily: FONT,
+              fontWeight: 800,
+              fontSize: "0.82rem",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <Trophy size={15} /> Open Events
+          </button>
+          <button
+            type="button"
+            onClick={() => onNav("teams")}
+            style={{
+              padding: "0.7rem 1.25rem",
+              borderRadius: 999,
+              border: "1.5px solid rgba(255,255,255,0.35)",
+              background: "transparent",
+              color: "#fff",
+              fontFamily: FONT,
+              fontWeight: 800,
+              fontSize: "0.82rem",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <UsersRound size={15} /> My Teams
+          </button>
+        </div>
+      </div>
+
       {/* ── Welcome Banner ── */}
       <div
         className="sd-fadein"
@@ -1224,7 +1344,11 @@ function DashboardContent({
       </div>
 
       {/* ── Team Status ── */}
-      <TeamStatusCard hasTeam={true} onNav={onNav} />
+      <TeamStatusCard
+        hasTeam={Boolean(myTeamName)}
+        teamName={myTeamName}
+        onNav={onNav}
+      />
 
       {/* ── Stats Row ── */}
       <div
@@ -1299,19 +1423,19 @@ function DashboardContent({
           />
           <QuickCard
             icon={<Trophy size={20} />}
-            title="Join Hackathon"
-            desc="Browse open competitions and register before seats fill up."
-            label="View all"
+            title="Browse Events"
+            desc="Open published hackathons, register, and see event teams."
+            label="Open Events"
             delay={120}
             onClick={() => onNav("hackathons")}
           />
           <QuickCard
-            icon={<ArrowUpRight size={20} />}
-            title="View Submissions"
-            desc="Track your submitted projects, judging status, and results."
-            label="Open"
+            icon={<MessageSquare size={20} />}
+            title="Team Chat"
+            desc="Open your team and use the Chat tab for realtime messages."
+            label="My Teams"
             delay={180}
-            onClick={() => onNav("hackathons")}
+            onClick={() => onNav("teams")}
           />
         </div>
       </div>
@@ -1325,7 +1449,7 @@ function DashboardContent({
           alignItems: "start",
         }}
       >
-        {/* Upcoming Hackathons */}
+        {/* Upcoming Events — live API */}
         <div
           className="sd-fadein"
           style={{
@@ -1353,7 +1477,7 @@ function DashboardContent({
                 letterSpacing: "-0.02em",
               }}
             >
-              Upcoming Hackathons
+              Upcoming Events
             </h2>
             <button
               onClick={() => onNav("hackathons")}
@@ -1371,34 +1495,39 @@ function DashboardContent({
             </button>
           </div>
           <div style={{ marginTop: "0.5rem" }}>
-            <HackathonRow
-              name="Smart India Hackathon 2025"
-              date="Mar 15–16"
-              status="open"
-              seats={12}
-              onNav={onNav}
-            />
-            <HackathonRow
-              name="KIET Innovate — Spring"
-              date="Apr 2"
-              status="open"
-              seats={30}
-              onNav={onNav}
-            />
-            <HackathonRow
-              name="Ideathon by TechClub"
-              date="Apr 18"
-              status="soon"
-              seats={50}
-              onNav={onNav}
-            />
-            <HackathonRow
-              name="HackFest 2024"
-              date="Dec 10"
-              status="closed"
-              seats={0}
-              onNav={onNav}
-            />
+            {liveEvents.length === 0 ? (
+              <p style={{ fontFamily: FONT, fontSize: "0.85rem", color: B.muted, padding: "1rem 0" }}>
+                No published events yet.{" "}
+                <button
+                  type="button"
+                  onClick={() => onNav("hackathons")}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: B.dark,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    fontFamily: FONT,
+                  }}
+                >
+                  Open Events
+                </button>
+              </p>
+            ) : (
+              liveEvents.map((ev) => (
+                <HackathonRow
+                  key={ev.id}
+                  name={ev.title}
+                  date={new Date(ev.startDate).toLocaleDateString("en-IN", {
+                    day: "numeric",
+                    month: "short",
+                  })}
+                  status={ev.isRegistered ? "open" : "open"}
+                  seats={Math.max(0, 40 - (ev.registrationCount || 0))}
+                  onNav={onNav}
+                />
+              ))
+            )}
           </div>
         </div>
 
@@ -1554,7 +1683,13 @@ export default function StudentDashboard({
   onLogout,
   onUserUpdate,
 }: StudentDashboardProps) {
-  const [activeNav, setActiveNav] = useState<NavId>("dashboard");
+  const [activeNav, setActiveNav] = useState<NavId>(() => {
+    const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
+    if (hash === "events" || hash === "hackathons") return "hackathons";
+    if (hash === "teams") return "teams";
+    if (hash === "qa") return "qa";
+    return "dashboard";
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dmUserId, setDmUserId] = useState<string | undefined>();
 

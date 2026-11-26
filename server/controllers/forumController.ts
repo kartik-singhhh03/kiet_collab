@@ -136,7 +136,11 @@ export const listQuestions = asyncHandler(
     const skip = (page - 1) * limit;
     const viewerId = req.user ? String(req.user._id) : null;
 
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = {
+      // Phase-6 schema only (ignore legacy content/author docs)
+      authorId: { $exists: true },
+      body: { $exists: true },
+    };
 
     // status: open | closed | all (default all)
     const status = String(req.query.status ?? "all");
